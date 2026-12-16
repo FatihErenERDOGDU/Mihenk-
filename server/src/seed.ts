@@ -1,4 +1,5 @@
 import bcrypt from "bcryptjs";
+import { pathToFileURL } from "node:url";
 import { openDb, type DB } from "./db.js";
 import { nextBarcode } from "./domain.js";
 
@@ -118,7 +119,8 @@ export function seed(db: DB, opts: { withSales?: boolean } = {}) {
   }
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) {
+// Windows yolları (C:\...) için de doğru çalışan "doğrudan çalıştırıldı mı" kontrolü
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const db = openDb();
   seed(db);
   console.log("Demo veriler yüklendi. Giriş: demo@mihenk.app / demo1234");
