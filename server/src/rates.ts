@@ -61,7 +61,9 @@ export class RateHub {
 
   start() {
     const feed = process.env.MIHENK_RATE_FEED_URL;
-    const simulate = process.env.MIHENK_RATE_SIMULATE === "1";
+    // Geliştirme ortamında (besleme tanımlı değilse) demo kur akışı varsayılan olarak açık
+    const simFlag = process.env.MIHENK_RATE_SIMULATE;
+    const simulate = simFlag === "1" || (simFlag === undefined && process.env.NODE_ENV !== "production");
     if (!feed && !simulate) return;
     const interval = Number(process.env.MIHENK_RATE_INTERVAL_MS ?? 15000);
     this.timer = setInterval(() => {

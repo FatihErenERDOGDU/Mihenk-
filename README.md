@@ -4,15 +4,20 @@ Kuyumcular için tezgâhta hızlı satış, has bazlı stok ve cari, MASAK/VUK u
 
 ## Hızlı başlangıç
 
+Gerekenler: [Node.js 22 LTS](https://nodejs.org) (Windows, macOS veya Linux)
+
 ```bash
-npm run install:all
+npm run install:all   # bağımlılıkları kurar (ilk seferde birkaç dakika)
 npm run seed          # demo mağaza: demo@mihenk.app / demo1234
-npm run dev:server    # http://localhost:3000 (API, kurlar demo modunda oynar)
-npm run dev:web       # http://localhost:5173
+npm run dev:server    # 1. terminal: API, http://localhost:3000
+npm run dev:web       # 2. terminal: arayüz, http://localhost:5173
 npm test              # 15 API ve hesaplama testi
 ```
 
-Üretim: `npm run build && npm start` veya `docker build -t mihenk . && docker run -p 3000:3000 -v mihenk:/data -e MIHENK_JWT_SECRET=... mihenk`
+Tarayıcıda http://localhost:5173 adresini açıp demo hesapla giriş yapın.
+Geliştirme ortamında kurlar demo amaçlı kendiliğinden oynar; kapatmak için `MIHENK_RATE_SIMULATE=0`.
+
+Tek terminalde çalıştırmak için: `npm run build` sonra `npm start` ve http://localhost:3000
 
 ## 1. aşamada olanlar
 
