@@ -1,0 +1,337 @@
+import Database from "better-sqlite3";
+import { mkdirSync } from "node:fs";
+import { dirname } from "node:path";
+
+/**
+ * Birimler (tüm tutarlar tam sayı tutulur, kayan nokta hatası olmaz):
+ *  - TL tutarları: kuruş  (1 TL = 100)
+ *  - Gram ve has: miligram (1 g = 1000)
+ *  - Ayar: milyem (22 ayar = 916, 14 ayar = 585, 24 ayar = 995/999)
+ */
+export type DB = Database.Database;
+
+const SCHEMA = `
+CREATE TABLE IF NOT EXISTS stores (
+  id INTEGER PRIMARY KEY,
+  name TEXT NOT NULL,
+  vkn TEXT,
+  created_at TEXT NOT NULL DEFAULT (datetime('now','localtime'))
+);
+
+CREATE TABLE IF NOT EXISTS branches (
+  id INTEGER PRIMARY KEY,
+  store_id INTEGER NOT NULL REFERENCES stores(id),
+  name TEXT NOT NULL,
+  address TEXT
+);
+
+CREATE TABLE IF NOT EXISTS users (
+  id INTEGER PRIMARY KEY,
+  store_id INTEGER NOT NULL REFERENCES stores(id),
+  branch_id INTEGER REFERENCES branches(id),
+  name TEXT NOT NULL,
+  email TEXT NOT NULL UNIQUE,
+  password_hash TEXT NOT NULL,
+  role TEXT NOT NULL CHECK (role IN ('owner','manager','cashier')),
+  active INTEGER NOT NULL DEFAULT 1
+);
+
+-- Kurallar mevzuat değiştikçe koddan bağımsız güncellenebilsin diye tabloda.
+CREATE TABLE IF NOT EXISTS settings (
+  store_id INTEGER NOT NULL REFERENCES stores(id),
+  key TEXT NOT NULL,
+  value TEXT NOT NULL,
+  PRIMARY KEY (store_id, key)
+);
+
+CREATE TABLE IF NOT EXISTS rates (
+  store_id INTEGER NOT NULL REFERENCES stores(id),
+  code TEXT NOT NULL,
+  label TEXT NOT NULL,
+  unit TEXT NOT NULL CHECK (unit IN ('gram','piece','currency')),
+  milyem INTEGER,
+  weight_mg INTEGER,
+  buy INTEGER NOT NULL,
+  sell INTEGER NOT NULL,
+  prev_sell INTEGER,
+  source TEXT NOT NULL DEFAULT 'manual',
+  updated_at TEXT NOT NULL DEFAULT (datetime('now','localtime')),
+  sort INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY (store_id, code)
+);
+
+CREATE TABLE IF NOT EXISTS categories (
+  id INTEGER PRIMARY KEY,
+  store_id INTEGER NOT NULL REFERENCES stores(id),
+  name TEXT NOT NULL,
+  UNIQUE (store_id, name)
+);
+
+CREATE TABLE IF NOT EXISTS suppliers (
+  id INTEGER PRIMARY KEY,
+  store_id INTEGER NOT NULL REFERENCES stores(id),
+  name TEXT NOT NULL,
+  phone TEXT
+);
+
+CREATE TABLE IF NOT EXISTS products (
+  id INTEGER PRIMARY KEY,
+  store_id INTEGER NOT NULL REFERENCES stores(id),
+  branch_id INTEGER NOT NULL REFERENCES branches(id),
+  barcode TEXT NOT NULL,
+  name TEXT NOT NULL,
+  category_id INTEGER REFERENCES categories(id),
+  supplier_id INTEGER REFERENCES suppliers(id),
+  pricing TEXT NOT NULL DEFAULT 'gram' CHECK (pricing IN ('gram','piece')),
+  rate_code TEXT,                       -- adet ürünlerde (çeyrek vb.) fiyat kodu
+  milyem INTEGER NOT NULL,
+  weight_mg INTEGER NOT NULL,
+  labor_milyem INTEGER NOT NULL DEFAULT 0, -- satış işçiliği (has'a eklenen milyem)
+  cost_has_mg INTEGER NOT NULL DEFAULT 0,  -- alış maliyeti (has)
+  status TEXT NOT NULL DEFAULT 'in_stock' CHECK (status IN ('in_stock','sold','reserved','scrap')),
+  note TEXT,
+  created_at TEXT NOT NULL DEFAULT (datetime('now','localtime')),
+  sold_at TEXT,
+  UNIQUE (store_id, barcode)
+);
+
+CREATE TABLE IF NOT EXISTS customers (
+  id INTEGER PRIMARY KEY,
+  store_id INTEGER NOT NULL REFERENCES stores(id),
+  kind TEXT NOT NULL DEFAULT 'person' CHECK (kind IN ('person','company','supplier','workshop')),
+  name TEXT NOT NULL,
+  tc_no TEXT,
+  vkn TEXT,
+  phone TEXT,
+  address TEXT,
+  city TEXT,
+  birth_date TEXT,
+  id_doc_no TEXT,
+  kyc_verified_at TEXT,
+  kyc_method TEXT,
+  risk TEXT NOT NULL DEFAULT 'low' CHECK (risk IN ('low','medium','high')),
+  marketing_consent INTEGER NOT NULL DEFAULT 0,
+  note TEXT,
+  created_at TEXT NOT NULL DEFAULT (datetime('now','localtime'))
+);
+
+-- Cari hareket. amount > 0: müşteri bize borçlu (alacağımız). amount < 0: biz ona borçluyuz (emanet, avans).
+CREATE TABLE IF NOT EXISTS ledger (
+  id INTEGER PRIMARY KEY,
+  store_id INTEGER NOT NULL REFERENCES stores(id),
+  customer_id INTEGER NOT NULL REFERENCES customers(id),
+  currency TEXT NOT NULL CHECK (currency IN ('TRY','HAS','USD','EUR')),
+  amount INTEGER NOT NULL,
+  kind TEXT NOT NULL,
+  ref_type TEXT,
+  ref_id INTEGER,
+  note TEXT,
+  user_id INTEGER REFERENCES users(id),
+  created_at TEXT NOT NULL DEFAULT (datetime('now','localtime'))
+);
+
+CREATE TABLE IF NOT EXISTS sales (
+  id INTEGER PRIMARY KEY,
+  store_id INTEGER NOT NULL REFERENCES stores(id),
+  branch_id INTEGER NOT NULL REFERENCES branches(id),
+  user_id INTEGER NOT NULL REFERENCES users(id),
+  customer_id INTEGER REFERENCES customers(id),
+  subtotal_try INTEGER NOT NULL,
+  discount_try INTEGER NOT NULL DEFAULT 0,
+  total_try INTEGER NOT NULL,
+  total_has_mg INTEGER NOT NULL,
+  cost_has_mg INTEGER NOT NULL,
+  has_rate INTEGER NOT NULL,
+  status TEXT NOT NULL DEFAULT 'completed' CHECK (status IN ('completed','cancelled')),
+  invoice_status TEXT NOT NULL DEFAULT 'none' CHECK (invoice_status IN ('none','draft','sent')),
+  note TEXT,
+  created_at TEXT NOT NULL DEFAULT (datetime('now','localtime'))
+);
+
+CREATE TABLE IF NOT EXISTS sale_items (
+  id INTEGER PRIMARY KEY,
+  sale_id INTEGER NOT NULL REFERENCES sales(id),
+  product_id INTEGER REFERENCES products(id),
+  rate_code TEXT,
+  description TEXT NOT NULL,
+  qty INTEGER NOT NULL DEFAULT 1,
+  milyem INTEGER NOT NULL,
+  weight_mg INTEGER NOT NULL,
+  labor_milyem INTEGER NOT NULL,
+  has_mg INTEGER NOT NULL,
+  cost_has_mg INTEGER NOT NULL,
+  price_try INTEGER NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS sale_payments (
+  id INTEGER PRIMARY KEY,
+  sale_id INTEGER NOT NULL REFERENCES sales(id),
+  method TEXT NOT NULL CHECK (method IN ('cash','card','transfer','installment','account','gold')),
+  amount_try INTEGER NOT NULL,
+  installments INTEGER,
+  gold_has_mg INTEGER,
+  reference TEXT
+);
+
+-- Gider pusulası: bireyden hurda/eski altın alımı (VUK 234)
+CREATE TABLE IF NOT EXISTS expense_vouchers (
+  id INTEGER PRIMARY KEY,
+  store_id INTEGER NOT NULL REFERENCES stores(id),
+  branch_id INTEGER NOT NULL REFERENCES branches(id),
+  user_id INTEGER NOT NULL REFERENCES users(id),
+  customer_id INTEGER REFERENCES customers(id),
+  seller_name TEXT NOT NULL,
+  seller_tc TEXT,
+  seller_phone TEXT,
+  seller_address TEXT NOT NULL,
+  purchase_date TEXT NOT NULL,
+  total_try INTEGER NOT NULL,
+  total_has_mg INTEGER NOT NULL,
+  withholding_try INTEGER NOT NULL DEFAULT 0,
+  payment_method TEXT NOT NULL DEFAULT 'transfer',
+  status TEXT NOT NULL DEFAULT 'draft' CHECK (status IN ('draft','issued','cancelled')),
+  issued_at TEXT,
+  created_at TEXT NOT NULL DEFAULT (datetime('now','localtime'))
+);
+
+CREATE TABLE IF NOT EXISTS expense_voucher_items (
+  id INTEGER PRIMARY KEY,
+  voucher_id INTEGER NOT NULL REFERENCES expense_vouchers(id),
+  kind TEXT NOT NULL,
+  milyem INTEGER NOT NULL,
+  weight_mg INTEGER NOT NULL,
+  qty INTEGER NOT NULL DEFAULT 1,
+  unit_price_try INTEGER NOT NULL,  -- gram başı (veya adet başı) fiyat
+  total_try INTEGER NOT NULL,
+  has_mg INTEGER NOT NULL
+);
+
+-- Hurda / eritilecek altın havuzu
+CREATE TABLE IF NOT EXISTS scrap_pool (
+  id INTEGER PRIMARY KEY,
+  store_id INTEGER NOT NULL REFERENCES stores(id),
+  source TEXT NOT NULL,
+  ref_id INTEGER,
+  has_mg INTEGER NOT NULL,
+  weight_mg INTEGER NOT NULL,
+  created_at TEXT NOT NULL DEFAULT (datetime('now','localtime'))
+);
+
+CREATE TABLE IF NOT EXISTS kyc_checks (
+  id INTEGER PRIMARY KEY,
+  store_id INTEGER NOT NULL REFERENCES stores(id),
+  customer_id INTEGER NOT NULL REFERENCES customers(id),
+  user_id INTEGER NOT NULL REFERENCES users(id),
+  method TEXT NOT NULL CHECK (method IN ('manual','nfc')),
+  doc_no TEXT,
+  sanctions_result TEXT NOT NULL DEFAULT 'clear',
+  informed_kvkk INTEGER NOT NULL DEFAULT 0,
+  ref_type TEXT,
+  ref_id INTEGER,
+  created_at TEXT NOT NULL DEFAULT (datetime('now','localtime'))
+);
+
+-- Tamir ve sipariş takibi
+CREATE TABLE IF NOT EXISTS jobs (
+  id INTEGER PRIMARY KEY,
+  store_id INTEGER NOT NULL REFERENCES stores(id),
+  branch_id INTEGER NOT NULL REFERENCES branches(id),
+  customer_id INTEGER NOT NULL REFERENCES customers(id),
+  kind TEXT NOT NULL CHECK (kind IN ('repair','order')),
+  title TEXT NOT NULL,
+  description TEXT,
+  weight_in_mg INTEGER,
+  milyem INTEGER,
+  size TEXT,
+  workshop_id INTEGER REFERENCES customers(id),
+  estimate_try INTEGER NOT NULL DEFAULT 0,
+  deposit_try INTEGER NOT NULL DEFAULT 0,
+  due_date TEXT,
+  status TEXT NOT NULL DEFAULT 'received'
+    CHECK (status IN ('received','in_workshop','ready','delivered','cancelled')),
+  tracking_code TEXT NOT NULL,
+  created_at TEXT NOT NULL DEFAULT (datetime('now','localtime')),
+  updated_at TEXT NOT NULL DEFAULT (datetime('now','localtime'))
+);
+
+-- Altın birikim hesabı (müşteri TL yatırır, o anki kurla grama çevrilir)
+CREATE TABLE IF NOT EXISTS savings_accounts (
+  id INTEGER PRIMARY KEY,
+  store_id INTEGER NOT NULL REFERENCES stores(id),
+  customer_id INTEGER NOT NULL REFERENCES customers(id),
+  name TEXT NOT NULL,
+  rate_code TEXT NOT NULL DEFAULT 'GRAM',
+  target_mg INTEGER,
+  status TEXT NOT NULL DEFAULT 'open' CHECK (status IN ('open','closed')),
+  created_at TEXT NOT NULL DEFAULT (datetime('now','localtime'))
+);
+
+CREATE TABLE IF NOT EXISTS savings_movements (
+  id INTEGER PRIMARY KEY,
+  account_id INTEGER NOT NULL REFERENCES savings_accounts(id),
+  amount_try INTEGER NOT NULL,
+  rate INTEGER NOT NULL,
+  weight_mg INTEGER NOT NULL,   -- + yatırma, - teslim
+  kind TEXT NOT NULL CHECK (kind IN ('deposit','withdraw')),
+  created_at TEXT NOT NULL DEFAULT (datetime('now','localtime'))
+);
+
+-- Altın günü: üyeler her tur belirli gram öder, sıradaki üye toplar
+CREATE TABLE IF NOT EXISTS gold_days (
+  id INTEGER PRIMARY KEY,
+  store_id INTEGER NOT NULL REFERENCES stores(id),
+  name TEXT NOT NULL,
+  per_member_mg INTEGER NOT NULL,
+  period TEXT NOT NULL DEFAULT 'monthly',
+  start_date TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active','finished')),
+  created_at TEXT NOT NULL DEFAULT (datetime('now','localtime'))
+);
+
+CREATE TABLE IF NOT EXISTS gold_day_members (
+  id INTEGER PRIMARY KEY,
+  gold_day_id INTEGER NOT NULL REFERENCES gold_days(id),
+  customer_id INTEGER NOT NULL REFERENCES customers(id),
+  turn INTEGER NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS gold_day_payments (
+  id INTEGER PRIMARY KEY,
+  gold_day_id INTEGER NOT NULL REFERENCES gold_days(id),
+  round INTEGER NOT NULL,
+  member_id INTEGER NOT NULL REFERENCES gold_day_members(id),
+  weight_mg INTEGER NOT NULL,
+  created_at TEXT NOT NULL DEFAULT (datetime('now','localtime')),
+  UNIQUE (gold_day_id, round, member_id)
+);
+
+CREATE TABLE IF NOT EXISTS audit_log (
+  id INTEGER PRIMARY KEY,
+  store_id INTEGER NOT NULL,
+  user_id INTEGER,
+  action TEXT NOT NULL,
+  entity TEXT,
+  entity_id INTEGER,
+  data TEXT,
+  created_at TEXT NOT NULL DEFAULT (datetime('now','localtime'))
+);
+
+CREATE INDEX IF NOT EXISTS ix_products_store_status ON products(store_id, status);
+CREATE INDEX IF NOT EXISTS ix_sales_store_date ON sales(store_id, created_at);
+CREATE INDEX IF NOT EXISTS ix_ledger_customer ON ledger(customer_id);
+`;
+
+export function openDb(file = process.env.MIHENK_DB ?? "data/mihenk.db"): DB {
+  if (file !== ":memory:") mkdirSync(dirname(file), { recursive: true });
+  const db = new Database(file);
+  db.pragma("journal_mode = WAL");
+  db.pragma("foreign_keys = ON");
+  db.exec(SCHEMA);
+  return db;
+}
+
+export function audit(db: DB, storeId: number, userId: number | null, action: string, entity?: string, entityId?: number, data?: unknown) {
+  db.prepare(
+    "INSERT INTO audit_log (store_id,user_id,action,entity,entity_id,data) VALUES (?,?,?,?,?,?)",
+  ).run(storeId, userId, action, entity ?? null, entityId ?? null, data === undefined ? null : JSON.stringify(data));
+}

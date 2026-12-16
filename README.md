@@ -1,0 +1,52 @@
+# Mihenk · Kuyumcu Yönetim Yazılımı
+
+Kuyumcular için tezgâhta hızlı satış, has bazlı stok ve cari, MASAK/VUK uyumu, tamir takibi ve altın birikimi.
+
+## Hızlı başlangıç
+
+```bash
+npm run install:all
+npm run seed          # demo mağaza: demo@mihenk.app / demo1234
+npm run dev:server    # http://localhost:3000 (API, kurlar demo modunda oynar)
+npm run dev:web       # http://localhost:5173
+npm test              # 15 API ve hesaplama testi
+```
+
+Üretim: `npm run build && npm start` veya `docker build -t mihenk . && docker run -p 3000:3000 -v mihenk:/data -e MIHENK_JWT_SECRET=... mihenk`
+
+## 1. aşamada olanlar
+
+| Modül | Özellikler |
+|---|---|
+| Özet | Ciro (TL ve has), has bazlı kâr ve marj, 30 günlük ciro grafiği, has pozisyonu (altın %1 oynarsa stok değeri ne olur), uyarılar |
+| Hızlı satış | Barkod okutma, ürün arama, tek tıkla ziynet, fiyatı elle değiştirme, indirim, parçalı ödeme (nakit, kart, havale, taksit, veresiye, eski altınla bozdurma) |
+| Uyum | 370.000 TL ve üzeri işlemde kimlik tespiti zorunluluğu, 30.000 TL üzeri işlemde nakit engeli, yüksek riskli müşteri uyarısı, eşikler ayarlardan değişir |
+| Stok | Gram + ayar + işçilik (milyem) fiyatlama, adet bazlı ziynet, EAN-13 barkod ve etiket basma, hareketsiz ürünler, kategori dağılımı, hurda havuzu |
+| Müşteri & cari | Bireysel, kurumsal, toptancı, atölye; TL, has, USD, EUR bakiyeleri; emanet altın, kapora, tahsilat; T.C. kimlik algoritma kontrolü |
+| Kimlik tespiti | KVKK bilgilendirme onayı, NFC/elle yöntem, yaptırım listesi taraması, eşleşmede müşteri yüksek riske alınır |
+| Gider pusulası | Taslak → kesinleştir, 7 gün kuralı uyarısı, stopaj oranı ayarı, yazdırma, alınan altın hurda havuzuna |
+| Tamir & sipariş | Takip kodu, atölye, teslim tarihi, gecikme uyarısı, kapora cariye, müşteriye bildirim, herkese açık takip sayfası |
+| Birikim & altın günü | TL yatır, o günün kuruyla grama çevir; hedef ve ilerleme; altın günü turları ve ödeme takibi |
+| Kurlar | Canlı akış (SSE), lisanslı besleme adresi, elle giriş, HAS'tan otomatik 22/14 ayar kuru |
+| Vitrin ekranı | Dükkân TV'si için tam ekran fiyat panosu (`/vitrin/<mağaza no>`) |
+| Yönetim | Şubeler, kullanıcılar ve roller (sahip, müdür, tezgâh), tüm işlemlerin değiştirilemez kaydı |
+
+## Teknik
+
+- Sunucu: Node.js 22, TypeScript, Fastify, SQLite (better-sqlite3), Zod, JWT
+- Web: React 19, Vite, TypeScript
+- Tüm tutarlar tam sayıdır: TL kuruş, gram miligram, ayar milyem. Kayan nokta hatası olmaz.
+- Güvenlik: bcrypt şifre, 5 hatalı girişte 5 dk kilit, rol bazlı yetki, mağaza bazında veri ayrımı, satılmış kayıt silinemez
+
+## Sonraki aşamalar
+
+2. e-Fatura / e-Arşiv (özel matrah) için lisanslı entegratör bağlantısı, banka hareketleri ve otomatik eşleştirme, PostgreSQL'e geçiş
+3. Mobil uygulama (patron ve tezgâh), müşteri uygulaması, WhatsApp kampanyaları, yapay zekâ (fotoğraftan ürün girişi, satış tahmini, doğal dille rapor)
+4. Toptancı (B2B) modülü, e-ticaret ve Instagram katalog, sanal POS, muhasebe programı aktarımı
+
+## Üretime almadan önce
+
+- Eşikleri (370.000 TL, 30.000 TL, 7 gün, stopaj) mali müşavirinizle teyit edin.
+- `data/sanctions.json` dosyasını resmi listelerle düzenli güncelleyin veya lisanslı tarama servisine bağlayın.
+- Canlı kur için lisanslı veri sağlayıcı kullanın.
+- Sunucuyu Türkiye'de barındırın (KVKK), günlük yedek alın, HTTPS kullanın.
