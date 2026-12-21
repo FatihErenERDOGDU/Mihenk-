@@ -1,10 +1,13 @@
 import { existsSync } from "node:fs";
+import { randomBytes } from "node:crypto";
 import { resolve } from "node:path";
 import fastifyStatic from "@fastify/static";
 import { buildApp } from "./app.js";
 import { openDb } from "./db.js";
 import { seed } from "./seed.js";
 
+// Tanıtım sunucusunda gizli anahtar verilmediyse her açılışta rastgele üret (veriler de her açılışta sıfırlanıyor)
+if (process.env.MIHENK_DEMO === "1" && !process.env.MIHENK_JWT_SECRET) process.env.MIHENK_JWT_SECRET = randomBytes(32).toString("hex");
 const db = openDb();
 // Tanıtım sunucusu: veritabanı boşsa demo mağazayı (satışlarla birlikte) kendiliğinden yükle
 if (process.env.MIHENK_DEMO === "1") seed(db, { withSales: true });
