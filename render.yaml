@@ -1,0 +1,18 @@
+# Render.com ücretsiz tanıtım sunucusu (Blueprint)
+# Ücretsiz planda disk kalıcı değildir: sunucu uyuyup uyandığında demo veriler baştan yüklenir.
+services:
+  - type: web
+    name: mihenk-demo
+    runtime: docker
+    plan: free
+    region: frankfurt
+    healthCheckPath: /healthz
+    envVars:
+      - key: MIHENK_JWT_SECRET
+        generateValue: true
+      - key: MIHENK_DEMO
+        value: "1"
+      - key: MIHENK_RATE_SIMULATE
+        value: "1"
+      - key: MIHENK_DB
+        value: /tmp/mihenk.db
