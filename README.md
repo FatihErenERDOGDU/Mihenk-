@@ -19,6 +19,14 @@ Geliştirme ortamında kurlar demo amaçlı kendiliğinden oynar; kapatmak için
 
 Tek terminalde çalıştırmak için: `npm run build` sonra `npm start` ve http://localhost:3000
 
+## Ücretsiz tanıtım sunucusu (Koyeb)
+
+Kredi kartı istemeden, Frankfurt'ta tek tıkla kurulum:
+
+[Koyeb'e yükle](https://app.koyeb.com/deploy?type=git&repository=github.com/FatihErenERDOGDU/Mihenk-&branch=main&builder=dockerfile&name=mihenk-demo&instance_type=free&regions=fra&ports=3000;http;/&env[MIHENK_DEMO]=1&env[MIHENK_RATE_SIMULATE]=1&env[MIHENK_DB]=/tmp/mihenk.db)
+
+Ücretsiz sunucu 1 saat boş kalınca uyur; her açılışta demo veriler baştan yüklenir.
+
 ## Ücretsiz tanıtım sunucusu (Render)
 
 Depodaki `render.yaml` dosyası Render.com'un ücretsiz planında herkese açık bir demo kurar:
