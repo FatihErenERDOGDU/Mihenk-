@@ -19,6 +19,16 @@ Geliştirme ortamında kurlar demo amaçlı kendiliğinden oynar; kapatmak için
 
 Tek terminalde çalıştırmak için: `npm run build` sonra `npm start` ve http://localhost:3000
 
+## Ücretsiz tanıtım sunucusu (Render)
+
+Depodaki `render.yaml` dosyası Render.com'un ücretsiz planında herkese açık bir demo kurar:
+
+1. [render.com](https://render.com) adresinde GitHub hesabınızla oturum açın ve bu depoya erişim verin.
+2. **New → Blueprint** seçin, bu depoyu seçin ve **Apply** deyin. Gizli anahtar kendiliğinden üretilir.
+3. Birkaç dakikada `https://mihenk-demo.onrender.com` benzeri bir adres açılır. Giriş: `demo@mihenk.app` / `demo1234`.
+
+Notlar: ücretsiz sunucu 15 dakika boş kalınca uyur, ilk açılış 30-60 sn sürebilir. Disk kalıcı değildir; her uyanışta demo veriler (`MIHENK_DEMO=1`) baştan yüklenir, yani ziyaretçilerin yaptığı değişiklikler kendiliğinden sıfırlanır. Gerçek müşteri verisi için kullanmayın.
+
 ## 1. aşamada olanlar
 
 | Modül | Özellikler |
