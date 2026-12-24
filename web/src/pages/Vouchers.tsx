@@ -1,16 +1,14 @@
 import { useState } from "react";
 import { api, date, gr, has, tl, today, toKurus, toMg } from "../api";
-import { Badge, Empty, ErrorBox, Field, Modal, PageHeader, Stat, toast, useApi } from "../components/ui";
+import { Badge, Empty, ErrorBox, Field, Modal, Stat, toast, useApi } from "../components/ui";
 
-export default function Vouchers() {
+export default function Vouchers({ adding, setAdding }: { adding: boolean; setAdding: (v: boolean) => void }) {
   const { data: s, reload: rs } = useApi("/vouchers/summary");
   const { data, reload } = useApi<any[]>("/vouchers");
-  const [adding, setAdding] = useState(false);
   const [view, setView] = useState<number | null>(null);
   const refresh = () => { rs(); reload(); };
   return (
     <>
-      <PageHeader title="Alış" subtitle="Gider pusulası ile bireylerden hurda / eski altın alımı (VUK 234)" actions={<button className="primary" onClick={() => setAdding(true)}>+ Yeni gider pusulası</button>} />
       {s && (
         <>
           <div className="grid g4" style={{ marginBottom: 14 }}>

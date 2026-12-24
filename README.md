@@ -11,7 +11,7 @@ npm run install:all   # bağımlılıkları kurar (ilk seferde birkaç dakika)
 npm run seed          # demo mağaza: demo@mihenk.app / demo1234
 npm run dev:server    # 1. terminal: API, http://localhost:3000
 npm run dev:web       # 2. terminal: arayüz, http://localhost:5173
-npm test              # 15 API ve hesaplama testi
+npm test              # API ve hesaplama testleri
 ```
 
 Tarayıcıda http://localhost:5173 adresini açıp demo hesapla giriş yapın.
@@ -41,14 +41,18 @@ Notlar: ücretsiz sunucu 15 dakika boş kalınca uyur, ilk açılış 30-60 sn s
 
 | Başlık | Sayfalar |
 |---|---|
-| Mağaza | Kategoriler, Ürünler, Alış, Satış |
-| Finans | Giderler*, Kasa*, Kar-Zarar |
-| Pazaryeri | Trendyol*, Hepsiburada*, N11*, Pazarama*, Amazon*, İdefix* |
-| Muhasebe | Müşteriler, Fatura* |
+| Mağaza | Kategoriler, Ürünler (görsel, SKU, marka, Excel/CSV), Alış (bireyden gider pusulası, toptancıdan alış), Satış |
+| Finans | Giderler, Kasa (nakit hareketleri ve gün sonu sayımı), Kar-Zarar |
+| Pazaryeri | Trendyol, Hepsiburada, N11, Pazarama, Amazon, İdefix, Hakediş Takibi |
+| Muhasebe | Müşteriler, Fatura |
 | Yönetim | Kullanıcılar, Ayarlar |
 | Diğer (kapalı durur) | Özet, Tamir & Sipariş, Birikim & Altın Günü, Kurlar, vitrin ve takip sayfaları |
 
-\* Menüde yeri hazır, sayfası henüz geliştirilmedi.
+Dış bağlantı gerektiren kısımlar:
+
+- **Pazaryerleri:** API bağlantısı yoktur. Siparişler elle girilir; stok, komisyon, hakediş ve kâr buradan hesaplanır. Ürün listesi CSV olarak indirilir.
+- **Fatura:** GİB'e gönderim yoktur. Özel matrah ve KDV hesaplanır, fatura portalda veya entegratörde kesilir, resmî numarası sisteme yazılır.
+- **Kasa:** ayrıca tutulmaz; nakit satış, alış, gider ve tahsilat kayıtlarından türetilir.
 
 ## 1. aşamada olanlar
 

@@ -1,6 +1,6 @@
 import { createContext, Fragment, useContext, useEffect, useState, type ReactNode } from "react";
 import { BrowserRouter, Link, Navigate, NavLink, Route, Routes, useLocation, useNavigate } from "react-router-dom";
-import { api, auth, tl0 } from "./api";
+import { api, auth, MARKETPLACES, tl0 } from "./api";
 import Login from "./pages/Login";
 import Dashboard from "./pages/Dashboard";
 import Pos from "./pages/Pos";
@@ -8,7 +8,12 @@ import Stock from "./pages/Stock";
 import Customers from "./pages/Customers";
 import CustomerDetail from "./pages/CustomerDetail";
 import Sales, { Receipt } from "./pages/Sales";
-import Vouchers from "./pages/Vouchers";
+import Buying from "./pages/Buying";
+import Expenses from "./pages/Expenses";
+import Cash from "./pages/Cash";
+import Marketplace from "./pages/Marketplace";
+import Settlements from "./pages/Settlements";
+import Invoices from "./pages/Invoices";
 import Jobs from "./pages/Jobs";
 import Savings from "./pages/Savings";
 import Rates from "./pages/Rates";
@@ -16,7 +21,6 @@ import Settings from "./pages/Settings";
 import Categories from "./pages/Categories";
 import ProfitLoss from "./pages/ProfitLoss";
 import Users from "./pages/Users";
-import ComingSoon from "./pages/ComingSoon";
 import PriceBoard from "./pages/PriceBoard";
 import Track from "./pages/Track";
 
@@ -103,18 +107,14 @@ const NAV: { title: string; items: NavItem[] }[] = [
     items: [
       { to: "/giderler", ico: "−", label: "Giderler" },
       { to: "/kasa", ico: "₺", label: "Kasa" },
-      { to: "/kar-zarar", ico: "±", label: "Kar-Zarar" },
+      { to: "/kar-zarar", ico: "±", label: "Kar-Zarar", roles: ["owner", "manager"] },
     ],
   },
   {
     title: "Pazaryeri",
     items: [
-      { to: "/pazaryeri/trendyol", ico: "•", label: "Trendyol" },
-      { to: "/pazaryeri/hepsiburada", ico: "•", label: "Hepsiburada" },
-      { to: "/pazaryeri/n11", ico: "•", label: "N11" },
-      { to: "/pazaryeri/pazarama", ico: "•", label: "Pazarama" },
-      { to: "/pazaryeri/amazon", ico: "•", label: "Amazon" },
-      { to: "/pazaryeri/idefix", ico: "•", label: "İdefix" },
+      ...Object.entries(MARKETPLACES).map(([code, label]) => ({ to: `/pazaryeri/${code}`, ico: "•", label })),
+      { to: "/hakedis", ico: "◷", label: "Hakediş Takibi" },
     ],
   },
   {
@@ -140,8 +140,6 @@ const OTHER: NavItem[] = [
   { to: "/birikim", ico: "◔", label: "Birikim & Altın Günü" },
   { to: "/kurlar", ico: "₺", label: "Kurlar", roles: ["owner", "manager"] },
 ];
-
-const MARKETPLACES = NAV.find((g) => g.title === "Pazaryeri")!.items;
 
 function NavItemLink({ item }: { item: NavItem }) {
   const { pathname } = useLocation();
@@ -243,16 +241,17 @@ function Private() {
         <Route path="/musteriler/:id" element={<CustomerDetail />} />
         <Route path="/tamir" element={<Jobs />} />
         <Route path="/birikim" element={<Savings />} />
-        <Route path="/gider-pusulasi" element={<Vouchers />} />
+        <Route path="/gider-pusulasi" element={<Buying />} />
         <Route path="/kurlar" element={<Rates />} />
         <Route path="/kategoriler" element={<Categories />} />
         <Route path="/kar-zarar" element={<ProfitLoss />} />
         <Route path="/kullanicilar" element={<Users />} />
-        <Route path="/giderler" element={<ComingSoon title="Giderler" text="Kira, maaş, fatura gibi işletme giderleri burada kaydedilecek." />} />
-        <Route path="/kasa" element={<ComingSoon title="Kasa" text="Nakit giriş, çıkış ve gün sonu kasa sayımı burada olacak." />} />
-        <Route path="/fatura" element={<ComingSoon title="Fatura" text="e-Fatura ve e-Arşiv belgeleri burada listelenecek." />} />
-        {MARKETPLACES.map((m) => (
-          <Route key={m.to} path={m.to} element={<ComingSoon title={m.label} text={`${m.label} mağazanız henüz bağlı değil. Ürün, sipariş ve hakediş takibi burada olacak.`} />} />
+        <Route path="/giderler" element={<Expenses />} />
+        <Route path="/kasa" element={<Cash />} />
+        <Route path="/fatura" element={<Invoices />} />
+        <Route path="/hakedis" element={<Settlements />} />
+        {Object.keys(MARKETPLACES).map((code) => (
+          <Route key={code} path={`/pazaryeri/${code}`} element={<Marketplace key={code} code={code} />} />
         ))}
         <Route path="/ayarlar" element={<Settings />} />
         <Route path="*" element={<Navigate to="/" />} />

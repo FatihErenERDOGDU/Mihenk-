@@ -114,6 +114,7 @@ td { padding: 11px 14px; border-bottom: 1px solid #f0ece3; vertical-align: middl
 tr:last-child td { border-bottom: 0; }
 tr.click { cursor: pointer; }
 tr.click:hover td { background: #fcfaf5; }
+td.num { white-space: nowrap; }
 td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
 
 .badge { display: inline-block; font-size: 11.5px; font-weight: 600; padding: 3px 9px; border-radius: 99px; background: #eef0f2; color: #4a5058; white-space: nowrap; }
@@ -131,6 +132,14 @@ td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
 .segmented { display: inline-flex; background: #ebe7dd; border-radius: 11px; padding: 3px; }
 .segmented button { border: 0; background: transparent; padding: 7px 14px; border-radius: 8px; color: #555b62; }
 .segmented button.on { background: #fff; color: var(--text); box-shadow: 0 1px 2px rgba(0, 0, 0, 0.08); }
+
+tr.void td { opacity: 0.55; text-decoration: line-through; }
+tr.void td:last-child { opacity: 1; text-decoration: none; }
+.thumb { width: 44px; height: 44px; border-radius: 9px; border: 1px solid var(--line); background: #fbfaf7; display: grid; place-items: center; color: #b9b2a2; overflow: hidden; }
+.thumb.big { width: 72px; height: 72px; flex: none; }
+.thumb img { width: 100%; height: 100%; object-fit: cover; }
+.picker { border: 1px solid var(--line); border-radius: 10px; margin-top: 6px; max-height: 220px; overflow-y: auto; }
+.picker button { width: 100%; border: 0; border-bottom: 1px solid #f0ece3; border-radius: 0; }
 
 .empty { padding: 36px; text-align: center; color: var(--muted); }
 
@@ -188,7 +197,8 @@ td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
   .g4 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 @media (max-width: 800px) {
-  .shell { grid-template-columns: 1fr; }
+  .shell { grid-template-columns: minmax(0, 1fr); }
+  .content > .stack > .grid, .content > .grid { grid-template-columns: minmax(0, 1fr) !important; }
   .side { position: static; height: auto; }
   .nav { display: flex; align-items: center; overflow-x: auto; padding: 8px; }
   .nav a { white-space: nowrap; }
@@ -200,6 +210,9 @@ td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
   .login { grid-template-columns: 1fr; }
   .login-art { display: none; }
   .content { padding: 18px 14px 40px; }
+  .card.flush { overflow-x: auto; }
+  .segmented { max-width: 100%; overflow-x: auto; }
+  .segmented button { white-space: nowrap; }
 }
 @media print {
   .side, .ticker, .no-print { display: none !important; }

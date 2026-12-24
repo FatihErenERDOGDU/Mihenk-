@@ -57,10 +57,12 @@ function SavingsList() {
           <form className="stack" onSubmit={async (e) => {
             e.preventDefault();
             const v = (e.currentTarget.elements.namedItem("amt") as HTMLInputElement).value;
-            try { const r = await api(`/savings/${dep.id}/deposit`, { body: { amount_try: toKurus(v) } }); toast(`${gr(r.weight_mg, 3)} altın eklendi`); setDep(null); reload(); }
+            const method = (e.currentTarget.elements.namedItem("method") as HTMLSelectElement).value;
+            try { const r = await api(`/savings/${dep.id}/deposit`, { body: { amount_try: toKurus(v), method } }); toast(`${gr(r.weight_mg, 3)} altın eklendi`); setDep(null); reload(); }
             catch (err) { toast((err as Error).message, "bad"); }
           }}>
             <Field label="Tutar (TL)" hint="Bugünkü satış kuruyla grama çevrilir ve fiyat sabitlenir"><input name="amt" autoFocus required /></Field>
+            <Field label="Ödeme şekli"><select name="method"><option value="cash">Nakit (kasaya girer)</option><option value="card">Kart</option><option value="transfer">Havale/EFT</option></select></Field>
             <button className="primary">Yatır</button>
           </form>
         </Modal>

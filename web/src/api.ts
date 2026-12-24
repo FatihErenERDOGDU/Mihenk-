@@ -53,13 +53,26 @@ export const dateTime = (s: string | null | undefined) =>
 
 /** "12,5" veya "12.5" → miligram */
 export const toMg = (v: string) => Math.round(parseFloat(v.replace(",", ".")) * 1000) || 0;
-/** "1.234,56" veya "1234.56" → kuruş */
+/** "1.234,56", "1.234" veya "1234.56" → kuruş */
 export const toKurus = (v: string) => {
-  const s = v.includes(",") ? v.replace(/\./g, "").replace(",", ".") : v;
+  const s = v.includes(",") || /^\d{1,3}(\.\d{3})+$/.test(v.trim()) ? v.replace(/\./g, "").replace(",", ".") : v;
   return Math.round(parseFloat(s) * 100) || 0;
 };
 
-export const today = () => new Date().toISOString().slice(0, 10);
+/** Yerel tarih (YYYY-AA-GG); toISOString gece yarısından sonra bir önceki günü verirdi */
+const isoDay = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+export const today = () => isoDay(new Date());
+export const daysAgo = (n: number) => { const d = new Date(); d.setDate(d.getDate() - n); return isoDay(d); };
+export const monthStart = () => today().slice(0, 8) + "01";
+export const yearStart = () => today().slice(0, 5) + "01-01";
+
+/** Kuruşu düzenleme kutusuna yazılacak metne çevirir: 123450 → "1234,5" */
+export const tlInput = (kurus: number) => String(kurus / 100).replace(".", ",");
+
+export const MARKETPLACES: Record<string, string> = {
+  trendyol: "Trendyol", hepsiburada: "Hepsiburada", n11: "N11", pazarama: "Pazarama", amazon: "Amazon", idefix: "İdefix",
+};
+export const CHANNEL_LABEL: Record<string, string> = { store: "Mağaza", ...MARKETPLACES };
 
 export const METHOD_LABEL: Record<string, string> = {
   cash: "Nakit",

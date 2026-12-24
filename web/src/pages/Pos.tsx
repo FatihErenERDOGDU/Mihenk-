@@ -72,7 +72,7 @@ export default function Pos() {
       setCode("");
       setResults([]);
     } catch {
-      const list = await api(`/products?q=${encodeURIComponent(c)}&limit=8`);
+      const list = await api(`/products?q=${encodeURIComponent(c)}&limit=8&active=1`);
       if (list.length === 1) {
         addProduct(list[0]);
         setCode("");
@@ -81,6 +81,7 @@ export default function Pos() {
   }
 
   function addProduct(p: any) {
+    if (!p.active) return toast(`${p.name} pasif, satışa kapalı`, "bad");
     if (p.status !== "in_stock") return toast(`${p.name} stokta değil`, "bad");
     if (cart.some((c) => c.product_id === p.id)) return toast("Ürün zaten sepette", "bad");
     setCart((c) => [...c, { key: `p${p.id}`, product_id: p.id, label: p.name, meta: `${p.barcode} · ${gr(p.weight_mg)} · ${p.milyem}` }]);

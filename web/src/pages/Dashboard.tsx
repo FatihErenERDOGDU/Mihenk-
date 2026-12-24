@@ -1,14 +1,15 @@
 import { useState } from "react";
 import { Link } from "react-router-dom";
-import { gr, has, tl, tl0 } from "../api";
+import { dateTime, gr, has, tl, tl0 } from "../api";
 import { useSession } from "../App";
-import { Empty, PageHeader, Segmented, Stat, useApi } from "../components/ui";
+import { Badge, Empty, PageHeader, Segmented, Stat, useApi } from "../components/ui";
 
 type Period = "today" | "week" | "month" | "all";
 
 export default function Dashboard() {
   const [period, setPeriod] = useState<Period>("month");
   const { data: d } = useApi(`/dashboard?period=${period}`);
+  const { data: recent } = useApi<any[]>("/sales?period=all&limit=6");
   const { me, rates } = useSession();
   const hasRate = rates.find((r) => r.code === "HAS");
 
@@ -47,6 +48,36 @@ export default function Dashboard() {
               )}
             </div>
           )}
+
+          <div className="grid g4">
+            <Stat label="Bugünkü satış" value={tl(d.quick.today_revenue)} />
+            <Stat label="Bugünkü maliyet" value={tl(d.quick.today_cost)} />
+            <Stat label="Bugünkü brüt kâr" value={tl(d.quick.today_profit)} tone={d.quick.today_profit < 0 ? "bad" : "good"} />
+            <Stat label="Bu ay satış" value={tl(d.quick.month_revenue)} />
+          </div>
+
+          <div className="grid" style={{ gridTemplateColumns: "2fr 1fr", alignItems: "start" }}>
+            <div className="card flush">
+              <div className="card-head"><h3>Son satışlar</h3><Link to="/satislar" className="btn small">Tümü</Link></div>
+              {!recent?.length ? <Empty>Henüz satış yok</Empty> : (
+                <table>
+                  <thead><tr><th>No</th><th>Tarih</th><th className="num">Satış</th><th className="num">Maliyet</th><th className="num">Kâr</th><th>Durum</th></tr></thead>
+                  <tbody>{recent.map((s) => (
+                    <tr key={s.id}>
+                      <td className="mono"><Link to={`/satislar/${s.id}`}>#{s.id}</Link></td><td className="muted">{dateTime(s.created_at)}</td>
+                      <td className="num"><b>{tl(s.total_try)}</b></td><td className="num" style={{ color: "var(--warn)" }}>{tl(s.cost_try)}</td>
+                      <td className="num" style={{ color: s.profit_try < 0 ? "var(--bad)" : "var(--good)" }}>{tl(s.profit_try)}</td>
+                      <td>{s.status === "cancelled" ? <Badge tone="bad">İptal</Badge> : <Badge tone="good">Tamam</Badge>}</td>
+                    </tr>
+                  ))}</tbody>
+                </table>
+              )}
+            </div>
+            <div className="card flush">
+              <div className="card-head"><h3>Piyasa fiyatları</h3></div>
+              <table><tbody>{rates.filter((r) => ["HAS", "GRAM", "CEYREK", "USD", "EUR"].includes(r.code)).map((r) => <tr key={r.code}><td>{r.label}</td><td className="num"><b>{tl(r.sell)}</b></td></tr>)}</tbody></table>
+            </div>
+          </div>
 
           <div className="grid g4">
             <Stat label="Ciro" value={tl0(d.sales.revenue_try)} hint={`${d.sales.count} satış · ${has(d.sales.revenue_has_mg)}`} />

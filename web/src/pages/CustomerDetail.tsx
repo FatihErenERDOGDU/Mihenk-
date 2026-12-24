@@ -7,6 +7,7 @@ import { CustomerForm } from "./Customers";
 const LEDGER_KIND: Record<string, string> = {
   collection: "Tahsilat", payment: "Ödeme / borçlandırma", deposit_in: "Emanet / kapora alındı", deposit_out: "Emanet teslim edildi",
   opening: "Devir", adjustment: "Düzeltme", sale: "Veresiye satış", sale_cancel: "Satış iptali",
+  purchase: "Toptancı alışı", purchase_cancel: "Alış iptali",
 };
 
 export default function CustomerDetail() {
@@ -21,9 +22,13 @@ export default function CustomerDetail() {
     <>
       <PageHeader
         title={c.name}
-        subtitle={[c.phone, c.city].filter(Boolean).join(" · ")}
+        subtitle={[!c.active && "Pasif", c.phone, c.email, c.city].filter(Boolean).join(" · ")}
         actions={<>
           <button onClick={() => setEditing(true)}>Düzenle</button>
+          <button onClick={async () => {
+            try { await api(`/customers/${c.id}`, { method: "PUT", body: { active: !c.active } }); toast(c.active ? "Pasife alındı" : "Aktife alındı"); reload(); }
+            catch (e) { toast((e as Error).message, "bad"); }
+          }}>{c.active ? "Pasife al" : "Aktife al"}</button>
           <button onClick={() => setKyc(true)}>Kimlik tespiti</button>
           <button className="primary" onClick={() => setLedger(true)}>+ Cari hareket</button>
         </>}
@@ -77,15 +82,16 @@ export default function CustomerDetail() {
 }
 
 function LedgerForm({ id, onClose, onSaved }: { id: number; onClose: () => void; onSaved: () => void }) {
-  const [f, setF] = useState({ kind: "collection", currency: "TRY", amount: "", note: "" });
+  const [f, setF] = useState({ kind: "collection", currency: "TRY", amount: "", method: "cash", note: "" });
   const [error, setError] = useState<string | null>(null);
   const set = (k: string) => (e: any) => setF({ ...f, [k]: e.target.value });
+  const showMethod = f.currency === "TRY" && f.kind !== "opening";
   return (
     <Modal title="Cari hareket" onClose={onClose}>
       <form className="stack" onSubmit={async (e) => {
         e.preventDefault();
         const amount = f.currency === "HAS" ? toMg(f.amount) : toKurus(f.amount);
-        try { await api(`/customers/${id}/ledger`, { body: { kind: f.kind, currency: f.currency, amount, note: f.note || undefined } }); toast("Kaydedildi"); onSaved(); }
+        try { await api(`/customers/${id}/ledger`, { body: { kind: f.kind, currency: f.currency, amount, method: showMethod ? f.method || null : null, note: f.note || undefined } }); toast("Kaydedildi"); onSaved(); }
         catch (err) { setError((err as Error).message); }
       }}>
         <ErrorBox error={error} />
@@ -106,6 +112,7 @@ function LedgerForm({ id, onClose, onSaved }: { id: number; onClose: () => void;
           </Field>
           <Field label={f.currency === "HAS" ? "Gram (has)" : "Tutar"}><input value={f.amount} onChange={set("amount")} required /></Field>
         </div>
+        {showMethod && <Field label="Ödeme şekli" hint="Nakit seçilirse kasaya işlenir"><select value={f.method} onChange={set("method")}><option value="cash">Nakit</option><option value="card">Kart</option><option value="transfer">Havale/EFT</option><option value="">Para hareketi yok</option></select></Field>}
         <Field label="Açıklama"><input value={f.note} onChange={set("note")} /></Field>
         <button className="primary">Kaydet</button>
       </form>
