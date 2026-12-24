@@ -1,0 +1,10 @@
+{
+  "name": "mihenk",
+  "version": "1.1.0",
+  "private": true,
+  "description": "Mihenk kuyumcu yazılımı - hosting paketi",
+  "main": "app.js",
+  "scripts": { "start": "node app.js" },
+  "engines": { "node": ">=20" },
+  "dependencies": { "better-sqlite3": "^12.11.1" }
+}

@@ -19,6 +19,10 @@ Geliştirme ortamında kurlar demo amaçlı kendiliğinden oynar; kapatmak için
 
 Tek terminalde çalıştırmak için: `npm run build` sonra `npm start` ve http://localhost:3000
 
+## cPanel hosting paketi
+
+`npm run build:hosting` komutu `hosting/paket/` klasörünü hazırlar. İçeriğini zipleyip hostinge yükleyin; adımlar `hosting/KURULUM.txt` dosyasında.
+
 ## Ücretsiz tanıtım sunucusu (Koyeb)
 
 Kredi kartı istemeden, Frankfurt'ta tek tıkla kurulum:
