@@ -14,9 +14,14 @@ export default function Sales() {
   return (
     <>
       <PageHeader
-        title="Satış Geçmişi"
+        title="Satış"
         subtitle={data ? `${data.length} kayıt · ${tl(total)}` : ""}
-        actions={<Segmented<Period> value={period} onChange={setPeriod} options={[["today", "Bugün"], ["week", "7 gün"], ["month", "30 gün"], ["all", "Tümü"]]} />}
+        actions={
+          <>
+            <Segmented<Period> value={period} onChange={setPeriod} options={[["today", "Bugün"], ["week", "7 gün"], ["month", "30 gün"], ["all", "Tümü"]]} />
+            <Link to="/satis" className="btn primary">+ Yeni satış</Link>
+          </>
+        }
       />
       <div className="card flush">
         {data?.length === 0 && <Empty>Bu dönemde satış yok.</Empty>}

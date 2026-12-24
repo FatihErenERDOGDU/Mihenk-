@@ -1,5 +1,5 @@
-import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
-import { BrowserRouter, Navigate, NavLink, Route, Routes, useNavigate } from "react-router-dom";
+import { createContext, Fragment, useContext, useEffect, useState, type ReactNode } from "react";
+import { BrowserRouter, Link, Navigate, NavLink, Route, Routes, useLocation, useNavigate } from "react-router-dom";
 import { api, auth, tl0 } from "./api";
 import Login from "./pages/Login";
 import Dashboard from "./pages/Dashboard";
@@ -13,6 +13,10 @@ import Jobs from "./pages/Jobs";
 import Savings from "./pages/Savings";
 import Rates from "./pages/Rates";
 import Settings from "./pages/Settings";
+import Categories from "./pages/Categories";
+import ProfitLoss from "./pages/ProfitLoss";
+import Users from "./pages/Users";
+import ComingSoon from "./pages/ComingSoon";
 import PriceBoard from "./pages/PriceBoard";
 import Track from "./pages/Track";
 
@@ -75,21 +79,84 @@ function Ticker({ rates, live }: { rates: Rate[]; live: boolean }) {
   );
 }
 
-const NAV: [string, string, string, Me["user"]["role"][]?][] = [
-  ["/", "◈", "Özet"],
-  ["/satis", "⌁", "Hızlı Satış"],
-  ["/satislar", "≡", "Satış Geçmişi"],
-  ["/stok", "◇", "Stok"],
-  ["/musteriler", "◎", "Müşteri & Cari"],
-  ["/tamir", "⚒", "Tamir & Sipariş"],
-  ["/birikim", "◔", "Birikim & Altın Günü"],
-  ["/gider-pusulasi", "▤", "Gider Pusulası"],
-  ["/kurlar", "₺", "Kurlar", ["owner", "manager"]],
-  ["/ayarlar", "⚙", "Ayarlar & Uyum", ["owner"]],
+interface NavItem {
+  to: string;
+  ico: string;
+  label: string;
+  roles?: Me["user"]["role"][];
+  /** Bu menüye ait olup adresi farklı başlayan sayfalar */
+  also?: string[];
+}
+
+const NAV: { title: string; items: NavItem[] }[] = [
+  {
+    title: "Mağaza",
+    items: [
+      { to: "/kategoriler", ico: "▦", label: "Kategoriler" },
+      { to: "/stok", ico: "◇", label: "Ürünler" },
+      { to: "/gider-pusulasi", ico: "↓", label: "Alış" },
+      { to: "/satislar", ico: "↑", label: "Satış", also: ["/satis"] },
+    ],
+  },
+  {
+    title: "Finans",
+    items: [
+      { to: "/giderler", ico: "−", label: "Giderler" },
+      { to: "/kasa", ico: "₺", label: "Kasa" },
+      { to: "/kar-zarar", ico: "±", label: "Kar-Zarar" },
+    ],
+  },
+  {
+    title: "Pazaryeri",
+    items: [
+      { to: "/pazaryeri/trendyol", ico: "•", label: "Trendyol" },
+      { to: "/pazaryeri/hepsiburada", ico: "•", label: "Hepsiburada" },
+      { to: "/pazaryeri/n11", ico: "•", label: "N11" },
+      { to: "/pazaryeri/pazarama", ico: "•", label: "Pazarama" },
+      { to: "/pazaryeri/amazon", ico: "•", label: "Amazon" },
+      { to: "/pazaryeri/idefix", ico: "•", label: "İdefix" },
+    ],
+  },
+  {
+    title: "Muhasebe",
+    items: [
+      { to: "/musteriler", ico: "◎", label: "Müşteriler" },
+      { to: "/fatura", ico: "▤", label: "Fatura" },
+    ],
+  },
+  {
+    title: "Yönetim",
+    items: [
+      { to: "/kullanicilar", ico: "◉", label: "Kullanıcılar", roles: ["owner"] },
+      { to: "/ayarlar", ico: "⚙", label: "Ayarlar", roles: ["owner"] },
+    ],
+  },
 ];
+
+// Ana menü listesinde yer almayan mevcut sayfalar; "Diğer" altında kapalı durur.
+const OTHER: NavItem[] = [
+  { to: "/", ico: "◈", label: "Özet" },
+  { to: "/tamir", ico: "⚒", label: "Tamir & Sipariş" },
+  { to: "/birikim", ico: "◔", label: "Birikim & Altın Günü" },
+  { to: "/kurlar", ico: "₺", label: "Kurlar", roles: ["owner", "manager"] },
+];
+
+const MARKETPLACES = NAV.find((g) => g.title === "Pazaryeri")!.items;
+
+function NavItemLink({ item }: { item: NavItem }) {
+  const { pathname } = useLocation();
+  return (
+    <NavLink to={item.to} end={item.to === "/"} className={({ isActive }) => (isActive || item.also?.includes(pathname) ? "active" : "")}>
+      <span className="ico">{item.ico}</span>
+      {item.label}
+    </NavLink>
+  );
+}
 
 function Shell({ me, children }: { me: Me; children: ReactNode }) {
   const nav = useNavigate();
+  const [showOther, setShowOther] = useState(false);
+  const allowed = (n: NavItem) => !n.roles || n.roles.includes(me.user.role);
   const { rates, setRates, live } = useLiveRates(true);
   useEffect(() => {
     api<Rate[]>("/rates").then(setRates).catch(() => {});
@@ -98,7 +165,7 @@ function Shell({ me, children }: { me: Me; children: ReactNode }) {
     <Ctx.Provider value={{ me, rates, setRates }}>
       <div className="shell">
         <aside className="side">
-          <div className="brand">
+          <Link to="/" className="brand" title="Özet">
             <div className="brand-mark">
               <svg width="16" height="16" viewBox="0 0 16 16"><path d="M2 13 8 2l6 11z" fill="#c9a34e" /></svg>
             </div>
@@ -106,33 +173,43 @@ function Shell({ me, children }: { me: Me; children: ReactNode }) {
               <div className="brand-name">Mihenk</div>
               <div className="brand-sub">Kuyumcu yönetimi</div>
             </div>
-          </div>
+          </Link>
           <nav className="nav">
-            <div className="nav-group">Mağaza</div>
-            {NAV.filter((n) => !n[3] || n[3].includes(me.user.role)).map(([to, ico, label]) => (
-              <NavLink key={to} to={to} end={to === "/"}>
-                <span className="ico">{ico}</span>
-                {label}
-              </NavLink>
-            ))}
-            <div className="nav-group">Müşteriye açık</div>
-            <a href={`/vitrin/${me.store.id}`} target="_blank" rel="noreferrer">
-              <span className="ico">▣</span>Vitrin fiyat ekranı
-            </a>
-            <a href="/takip" target="_blank" rel="noreferrer">
-              <span className="ico">⌕</span>Sipariş takip sayfası
-            </a>
+            {NAV.map((g) => ({ ...g, items: g.items.filter(allowed) }))
+              .filter((g) => g.items.length)
+              .map((g) => (
+                <Fragment key={g.title}>
+                  <div className="nav-group">{g.title}</div>
+                  {g.items.map((n) => <NavItemLink key={n.to} item={n} />)}
+                </Fragment>
+              ))}
+            <button className="nav-group nav-toggle" aria-expanded={showOther} onClick={() => setShowOther(!showOther)}>
+              Diğer <span>{showOther ? "▾" : "▸"}</span>
+            </button>
+            {showOther && (
+              <>
+                {OTHER.filter(allowed).map((n) => <NavItemLink key={n.to} item={n} />)}
+                <a href={`/vitrin/${me.store.id}`} target="_blank" rel="noreferrer">
+                  <span className="ico">▣</span>Vitrin fiyat ekranı
+                </a>
+                <a href="/takip" target="_blank" rel="noreferrer">
+                  <span className="ico">⌕</span>Sipariş takip sayfası
+                </a>
+              </>
+            )}
           </nav>
           <div className="side-foot">
-            <div style={{ color: "#fff", fontWeight: 600 }}>{me.user.name}</div>
-            <div className="muted">{me.store.name} · {me.branch?.name}</div>
+            <div className="side-user">
+              <div style={{ color: "#fff", fontWeight: 600 }}>{me.user.name}</div>
+              <div className="muted">{me.store.name} · {me.branch?.name}</div>
+            </div>
             <button
               onClick={() => {
                 auth.set(null);
                 nav("/giris");
               }}
             >
-              Çıkış yap
+              Çıkış Yap
             </button>
           </div>
         </aside>
@@ -168,6 +245,15 @@ function Private() {
         <Route path="/birikim" element={<Savings />} />
         <Route path="/gider-pusulasi" element={<Vouchers />} />
         <Route path="/kurlar" element={<Rates />} />
+        <Route path="/kategoriler" element={<Categories />} />
+        <Route path="/kar-zarar" element={<ProfitLoss />} />
+        <Route path="/kullanicilar" element={<Users />} />
+        <Route path="/giderler" element={<ComingSoon title="Giderler" text="Kira, maaş, fatura gibi işletme giderleri burada kaydedilecek." />} />
+        <Route path="/kasa" element={<ComingSoon title="Kasa" text="Nakit giriş, çıkış ve gün sonu kasa sayımı burada olacak." />} />
+        <Route path="/fatura" element={<ComingSoon title="Fatura" text="e-Fatura ve e-Arşiv belgeleri burada listelenecek." />} />
+        {MARKETPLACES.map((m) => (
+          <Route key={m.to} path={m.to} element={<ComingSoon title={m.label} text={`${m.label} mağazanız henüz bağlı değil. Ürün, sipariş ve hakediş takibi burada olacak.`} />} />
+        ))}
         <Route path="/ayarlar" element={<Settings />} />
         <Route path="*" element={<Navigate to="/" />} />
       </Routes>

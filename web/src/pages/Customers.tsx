@@ -13,7 +13,7 @@ export default function Customers() {
   const { data, reload } = useApi<any[]>(`/customers?q=${encodeURIComponent(q)}${kind ? `&kind=${kind}` : ""}`);
   return (
     <>
-      <PageHeader title="Müşteri & Cari" subtitle="Müşteri, toptancı ve atölye hesapları; TL ve has bakiyeleri" actions={<button className="primary" onClick={() => setAdding(true)}>+ Yeni kayıt</button>} />
+      <PageHeader title="Müşteriler" subtitle="Müşteri, toptancı ve atölye hesapları; TL ve has bakiyeleri" actions={<button className="primary" onClick={() => setAdding(true)}>+ Yeni kayıt</button>} />
       <div className="card flush">
         <div className="row gap wrap" style={{ padding: 14, borderBottom: "1px solid var(--line)" }}>
           <input placeholder="Ad, telefon veya T.C. ara" value={q} onChange={(e) => setQ(e.target.value)} style={{ maxWidth: 320 }} />

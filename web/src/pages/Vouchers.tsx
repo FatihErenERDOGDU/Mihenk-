@@ -10,7 +10,7 @@ export default function Vouchers() {
   const refresh = () => { rs(); reload(); };
   return (
     <>
-      <PageHeader title="Gider Pusulası" subtitle="Bireylerden hurda / eski altın alımı (VUK 234)" actions={<button className="primary" onClick={() => setAdding(true)}>+ Yeni gider pusulası</button>} />
+      <PageHeader title="Alış" subtitle="Gider pusulası ile bireylerden hurda / eski altın alımı (VUK 234)" actions={<button className="primary" onClick={() => setAdding(true)}>+ Yeni gider pusulası</button>} />
       {s && (
         <>
           <div className="grid g4" style={{ marginBottom: 14 }}>

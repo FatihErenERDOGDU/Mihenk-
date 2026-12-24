@@ -23,8 +23,8 @@ export default function Stock() {
   return (
     <>
       <PageHeader
-        title="Stok"
-        subtitle="Ürünler, gram, has maliyeti ve etiketler"
+        title="Ürünler"
+        subtitle="Stok, gram, has maliyeti ve etiketler"
         actions={
           <>
             <Segmented<Tab> value={tab} onChange={setTab} options={[["list", "Liste"], ["idle", "Hareketsiz (60+ gün)"], ["categories", "Kategori dağılımı"]]} />

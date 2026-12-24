@@ -37,6 +37,19 @@ Depodaki `render.yaml` dosyası Render.com'un ücretsiz planında herkese açık
 
 Notlar: ücretsiz sunucu 15 dakika boş kalınca uyur, ilk açılış 30-60 sn sürebilir. Disk kalıcı değildir; her uyanışta demo veriler (`MIHENK_DEMO=1`) baştan yüklenir, yani ziyaretçilerin yaptığı değişiklikler kendiliğinden sıfırlanır. Gerçek müşteri verisi için kullanmayın.
 
+## Menü
+
+| Başlık | Sayfalar |
+|---|---|
+| Mağaza | Kategoriler, Ürünler, Alış, Satış |
+| Finans | Giderler*, Kasa*, Kar-Zarar |
+| Pazaryeri | Trendyol*, Hepsiburada*, N11*, Pazarama*, Amazon*, İdefix* |
+| Muhasebe | Müşteriler, Fatura* |
+| Yönetim | Kullanıcılar, Ayarlar |
+| Diğer (kapalı durur) | Özet, Tamir & Sipariş, Birikim & Altın Günü, Kurlar, vitrin ve takip sayfaları |
+
+\* Menüde yeri hazır, sayfası henüz geliştirilmedi.
+
 ## 1. aşamada olanlar
 
 | Modül | Özellikler |
