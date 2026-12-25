@@ -55,7 +55,7 @@ function JobForm({ onClose, onSaved }: { onClose: () => void; onSaved: () => voi
   const [cust, setCust] = useState<any>(null);
   const [found, setFound] = useState<any[]>([]);
   const { data: workshops } = useApi<any[]>("/customers?kind=workshop");
-  const [f, setF] = useState({ kind: "repair", title: "", description: "", weight: "", milyem: "585", size: "", workshop_id: "", estimate: "", deposit: "", due_date: "" });
+  const [f, setF] = useState({ kind: "repair", title: "", description: "", weight: "", milyem: "585", size: "", workshop_id: "", estimate: "", deposit: "", deposit_method: "cash", due_date: "" });
   const [error, setError] = useState<string | null>(null);
   const set = (k: string) => (e: any) => setF({ ...f, [k]: e.target.value });
   useEffect(() => { if (q.length >= 2) api(`/customers?q=${encodeURIComponent(q)}`).then(setFound); else setFound([]); }, [q]);
@@ -67,7 +67,7 @@ function JobForm({ onClose, onSaved }: { onClose: () => void; onSaved: () => voi
         try {
           const r = await api("/jobs", { body: { customer_id: cust.id, kind: f.kind, title: f.title, description: f.description || undefined,
             weight_in_mg: f.weight ? toMg(f.weight) : undefined, milyem: Number(f.milyem), size: f.size || undefined,
-            workshop_id: f.workshop_id ? Number(f.workshop_id) : null, estimate_try: toKurus(f.estimate || "0"), deposit_try: toKurus(f.deposit || "0"), due_date: f.due_date || undefined } });
+            workshop_id: f.workshop_id ? Number(f.workshop_id) : null, estimate_try: toKurus(f.estimate || "0"), deposit_try: toKurus(f.deposit || "0"), deposit_method: f.deposit ? f.deposit_method : null, due_date: f.due_date || undefined } });
           toast(`Kaydedildi. Takip kodu: ${r.tracking_code}`); onSaved();
         } catch (err) { setError((err as Error).message); }
       }}>
@@ -91,6 +91,7 @@ function JobForm({ onClose, onSaved }: { onClose: () => void; onSaved: () => voi
           <Field label="Teslim tarihi"><input type="date" value={f.due_date} onChange={set("due_date")} /></Field>
           <Field label="Ücret (TL)"><input value={f.estimate} onChange={set("estimate")} /></Field>
           <Field label="Kapora (TL)" hint="Cariye müşteri alacağı olarak işlenir"><input value={f.deposit} onChange={set("deposit")} /></Field>
+          <Field label="Kapora ödeme şekli"><select value={f.deposit_method} onChange={set("deposit_method")}><option value="cash">Nakit (kasaya girer)</option><option value="card">Kart</option><option value="transfer">Havale/EFT</option></select></Field>
         </div>
         <button className="primary">Kaydet ve müşteriye takip kodu gönder</button>
       </form>

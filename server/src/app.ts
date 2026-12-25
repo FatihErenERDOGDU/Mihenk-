@@ -11,6 +11,10 @@ import { saleRoutes } from "./routes/sales.js";
 import { voucherRoutes } from "./routes/vouchers.js";
 import { jobRoutes } from "./routes/jobs.js";
 import { savingsRoutes } from "./routes/savings.js";
+import { financeRoutes } from "./routes/finance.js";
+import { purchaseRoutes } from "./routes/purchases.js";
+import { marketplaceRoutes } from "./routes/marketplaces.js";
+import { invoiceRoutes } from "./routes/invoices.js";
 import { RateHub } from "./rates.js";
 
 export interface AuthUser {
@@ -57,6 +61,11 @@ export async function buildApp(db: DB, opts: { logger?: boolean; jwtSecret?: str
     } catch {
       throw new HttpError(401, "Oturum geçersiz veya süresi doldu.");
     }
+    // Pasife alınan ya da yetkisi değişen kullanıcı, eski oturumuyla devam edemesin
+    const u = db.prepare("SELECT role, branch_id, active FROM users WHERE id=?").get(req.user.uid) as { role: AuthUser["role"]; branch_id: number; active: number } | undefined;
+    if (!u?.active) throw new HttpError(401, "Kullanıcı hesabı pasif.");
+    req.user.role = u.role;
+    req.user.bid = u.branch_id;
   });
 
   app.setErrorHandler((err, _req, reply) => {
@@ -76,6 +85,10 @@ export async function buildApp(db: DB, opts: { logger?: boolean; jwtSecret?: str
   await app.register(voucherRoutes, { prefix: "/api" });
   await app.register(jobRoutes, { prefix: "/api" });
   await app.register(savingsRoutes, { prefix: "/api" });
+  await app.register(financeRoutes, { prefix: "/api" });
+  await app.register(purchaseRoutes, { prefix: "/api" });
+  await app.register(marketplaceRoutes, { prefix: "/api" });
+  await app.register(invoiceRoutes, { prefix: "/api" });
 
   app.addHook("onClose", async () => app.rates.stop());
   return app;

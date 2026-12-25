@@ -10,6 +10,7 @@
     "dev:web": "npm --prefix web run dev",
     "build": "npm --prefix web run build",
     "start": "npm --prefix server start",
+    "build:hosting": "npm run build && node server/scripts/build-hosting.mjs",
     "test": "npm --prefix server test"
   }
 }

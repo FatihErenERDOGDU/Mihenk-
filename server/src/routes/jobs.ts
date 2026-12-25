@@ -1,7 +1,7 @@
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 import { audit } from "../db.js";
-import { HttpError, trackingCode } from "../domain.js";
+import { assertCashAllowed, getSettings, HttpError, trackingCode } from "../domain.js";
 import { notify } from "../notify.js";
 
 const STATUS_TEXT: Record<string, string> = {
@@ -64,11 +64,13 @@ export async function jobRoutes(app: FastifyInstance) {
           workshop_id: z.number().int().nullable().optional(),
           estimate_try: z.number().int().nonnegative().default(0),
           deposit_try: z.number().int().nonnegative().default(0),
+          deposit_method: z.enum(["cash", "card", "transfer"]).nullable().optional(),
           due_date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
         })
         .parse(req.body);
       const c = db.prepare("SELECT id FROM customers WHERE id=? AND store_id=?").get(b.customer_id, req.user.sid);
       if (!c) throw new HttpError(404, "Müşteri bulunamadı.");
+      if (b.deposit_method === "cash" && b.deposit_try) assertCashAllowed(getSettings(db, req.user.sid), b.deposit_try);
       const code = trackingCode();
       const id = db.transaction(() => {
         const r = db
@@ -95,7 +97,7 @@ export async function jobRoutes(app: FastifyInstance) {
         const jid = Number(r.lastInsertRowid);
         // Kapora müşteriye borç olarak (bizim borcumuz) cariye işlenir
         if (b.deposit_try > 0)
-          db.prepare("INSERT INTO ledger (store_id,customer_id,currency,amount,kind,ref_type,ref_id,user_id,note) VALUES (?,?,?,?,?,?,?,?,?)").run(
+          db.prepare("INSERT INTO ledger (store_id,customer_id,currency,amount,kind,ref_type,ref_id,user_id,note,method) VALUES (?,?,?,?,?,?,?,?,?,?)").run(
             req.user.sid,
             b.customer_id,
             "TRY",
@@ -105,6 +107,7 @@ export async function jobRoutes(app: FastifyInstance) {
             jid,
             req.user.uid,
             `${b.title} kaporası`,
+            b.deposit_method ?? null,
           );
         return jid;
       })();

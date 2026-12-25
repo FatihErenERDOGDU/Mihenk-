@@ -3,6 +3,7 @@ import bcrypt from "bcryptjs";
 import { z } from "zod";
 import { requireRole, type AuthUser } from "../app.js";
 import { audit } from "../db.js";
+import { COST_TRY } from "./sales.js";
 import { DEFAULT_SETTINGS, getSettings, HttpError } from "../domain.js";
 
 const loginAttempts = new Map<string, { n: number; until: number }>();
@@ -134,6 +135,31 @@ export async function coreRoutes(app: FastifyInstance) {
     return { id: Number(r.lastInsertRowid) };
   });
 
+  app.put("/users/:id", { preHandler: app.auth }, async (req) => {
+    requireRole(req, "owner");
+    const id = Number((req.params as { id: string }).id);
+    const b = z
+      .object({
+        name: z.string().min(2).optional(),
+        role: z.enum(["manager", "cashier"]).optional(),
+        branch_id: z.number().int().optional(),
+        active: z.boolean().optional(),
+        password: z.string().min(8, "Şifre en az 8 karakter olmalı").optional(),
+      })
+      .parse(req.body);
+    const u = db.prepare("SELECT role FROM users WHERE id=? AND store_id=?").get(id, req.user.sid) as { role: string } | undefined;
+    if (!u) throw new HttpError(404, "Kullanıcı bulunamadı.");
+    if (u.role === "owner" && (b.role || b.active === false)) throw new HttpError(409, "Mağaza sahibinin yetkisi değiştirilemez, hesabı pasife alınamaz.");
+    if (b.branch_id && !db.prepare("SELECT 1 FROM branches WHERE id=? AND store_id=?").get(b.branch_id, req.user.sid)) throw new HttpError(404, "Şube bulunamadı.");
+    const hash = b.password ? await bcrypt.hash(b.password, 10) : null;
+    db.prepare(
+      `UPDATE users SET name=COALESCE(?,name), role=COALESCE(?,role), branch_id=COALESCE(?,branch_id),
+         active=COALESCE(?,active), password_hash=COALESCE(?,password_hash) WHERE id=?`,
+    ).run(b.name ?? null, b.role ?? null, b.branch_id ?? null, b.active === undefined ? null : Number(b.active), hash, id);
+    audit(db, req.user.sid, req.user.uid, "user.update", "user", id, { ...b, password: b.password ? "değişti" : undefined });
+    return { ok: true };
+  });
+
   app.get("/audit", { preHandler: app.auth }, async (req) => {
     requireRole(req, "owner");
     return db
@@ -197,8 +223,20 @@ export async function coreRoutes(app: FastifyInstance) {
          WHERE s.store_id=? AND s.status='completed' AND s.created_at >= ${since} GROUP BY cat_name ORDER BY profit_has_mg DESC LIMIT 6`,
       )
       .all(sid);
+    // Özet kartları seçilen dönemden bağımsızdır: bugün ve içinde bulunulan ay
+    const quick = db
+      .prepare(
+        `SELECT COALESCE(SUM(CASE WHEN t THEN total END),0) AS today_revenue, COALESCE(SUM(CASE WHEN t THEN cost END),0) AS today_cost,
+                COALESCE(SUM(CASE WHEN t THEN total - cost - fees END),0) AS today_profit, COALESCE(SUM(total),0) AS month_revenue
+         FROM (SELECT s.total_try AS total, ${COST_TRY} AS cost, COALESCE(m.commission_try + m.shipping_try,0) AS fees,
+                      date(s.created_at)=date('now','localtime') AS t
+               FROM sales s LEFT JOIN marketplace_orders m ON m.sale_id=s.id
+               WHERE s.store_id=? AND s.status='completed' AND s.created_at >= date('now','localtime','start of month'))`,
+      )
+      .get(sid);
     return {
       period,
+      quick,
       sales: { ...sales, sold_weight_mg: soldGram.mg, margin_pct: sales.revenue_has_mg ? (sales.profit_has_mg / sales.revenue_has_mg) * 100 : 0 },
       stock,
       trend,

@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
-import { api, dateTime, gr, has, METHOD_LABEL, tl } from "../api";
+import { api, CHANNEL_LABEL, dateTime, gr, has, METHOD_LABEL, tl } from "../api";
 import { useSession } from "../App";
 import { Badge, Empty, PageHeader, Segmented, toast, useApi } from "../components/ui";
 
@@ -8,22 +8,31 @@ type Period = "today" | "week" | "month" | "all";
 
 export default function Sales() {
   const [period, setPeriod] = useState<Period>("week");
-  const { data } = useApi<any[]>(`/sales?period=${period}`);
+  const [channel, setChannel] = useState("");
+  const { me } = useSession();
+  const seesCost = me.user.role !== "cashier";
+  const { data } = useApi<any[]>(`/sales?period=${period}&channel=${channel}&limit=500`);
   const nav = useNavigate();
   const total = (data ?? []).filter((s) => s.status === "completed").reduce((a, s) => a + s.total_try, 0);
   return (
     <>
       <PageHeader
-        title="Satış Geçmişi"
+        title="Satış"
         subtitle={data ? `${data.length} kayıt · ${tl(total)}` : ""}
-        actions={<Segmented<Period> value={period} onChange={setPeriod} options={[["today", "Bugün"], ["week", "7 gün"], ["month", "30 gün"], ["all", "Tümü"]]} />}
+        actions={
+          <>
+            <select value={channel} onChange={(e) => setChannel(e.target.value)} style={{ width: 160 }} aria-label="Kanal"><option value="">Tüm kanallar</option>{Object.entries(CHANNEL_LABEL).map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select>
+            <Segmented<Period> value={period} onChange={setPeriod} options={[["today", "Bugün"], ["week", "7 gün"], ["month", "30 gün"], ["all", "Tümü"]]} />
+            <Link to="/satis" className="btn gold">+ Yeni satış</Link>
+          </>
+        }
       />
       <div className="card flush">
         {data?.length === 0 && <Empty>Bu dönemde satış yok.</Empty>}
         {!!data?.length && (
           <table>
             <thead>
-              <tr><th>No</th><th>Tarih</th><th>Ürünler</th><th>Müşteri</th><th>Ödeme</th><th className="num">Has</th><th className="num">Tutar</th><th></th></tr>
+              <tr><th>No</th><th>Tarih</th><th>Ürünler</th><th>Müşteri</th><th>Kanal</th><th>Ödeme</th><th className="num">Tutar</th>{seesCost && <><th className="num">Maliyet</th><th className="num">Brüt kâr</th></>}<th>Durum</th></tr>
             </thead>
             <tbody>
               {data.map((s) => (
@@ -32,9 +41,10 @@ export default function Sales() {
                   <td>{dateTime(s.created_at)}</td>
                   <td style={{ maxWidth: 320 }}>{s.items}</td>
                   <td>{s.customer_name ?? <span className="muted">Nihai tüketici</span>}</td>
-                  <td>{(s.methods ?? "").split(",").map((m: string) => METHOD_LABEL[m]).join(", ")}</td>
-                  <td className="num">{has(s.total_has_mg)}</td>
-                  <td className="num"><b>{tl(s.total_try)}</b></td>
+                  <td>{CHANNEL_LABEL[s.channel]}{s.order_no && <div className="muted mono">{s.order_no}</div>}</td>
+                  <td>{s.channel !== "store" ? "Hakediş" : (s.methods ?? "").split(",").map((m: string) => METHOD_LABEL[m]).join(", ")}</td>
+                  <td className="num"><b>{tl(s.total_try)}</b><div className="muted">{has(s.total_has_mg)}</div></td>
+                  {seesCost && <><td className="num" style={{ color: "var(--warn)" }}>{tl(s.cost_try)}</td><td className="num" style={{ color: s.profit_try < 0 ? "var(--bad)" : "var(--good)" }}><b>{tl(s.profit_try)}</b></td></>}
                   <td>{s.status === "cancelled" ? <Badge tone="bad">İptal</Badge> : <Badge tone="good">Tamam</Badge>}</td>
                 </tr>
               ))}
@@ -51,7 +61,7 @@ export function Receipt() {
   const { me } = useSession();
   const { data, reload } = useApi(`/sales/${id}`);
   if (!data) return null;
-  const { sale, items, payments, store } = data;
+  const { sale, items, payments, store, order } = data;
   return (
     <>
       <PageHeader
@@ -93,6 +103,7 @@ export function Receipt() {
         </div>
         <div style={{ margin: "14px 0" }} className="muted">
           Müşteri: <b style={{ color: "var(--text)" }}>{sale.customer_name ?? "Nihai tüketici"}</b>
+          {order && <> · {CHANNEL_LABEL[sale.channel]} siparişi {order.order_no}</>}
           {sale.tc_no && <> · T.C. {sale.tc_no.slice(0, 3)}******{sale.tc_no.slice(-2)}</>}
         </div>
         <table>
@@ -113,7 +124,7 @@ export function Receipt() {
           <div className="row" style={{ fontSize: 20 }}><b>Toplam</b><span className="spacer" /><b className="num">{tl(sale.total_try)}</b></div>
           {payments.map((p: any) => (
             <div className="row muted" key={p.id}>
-              <span>{METHOD_LABEL[p.method]}{p.installments ? ` (${p.installments} taksit)` : ""}{p.gold_has_mg ? ` · ${has(p.gold_has_mg)}` : ""}</span>
+              <span>{order ? "Pazaryeri ödemesi" : METHOD_LABEL[p.method]}{p.installments ? ` (${p.installments} taksit)` : ""}{p.gold_has_mg ? ` · ${has(p.gold_has_mg)}` : ""}</span>
               <span className="spacer" />
               <span className="num">{tl(p.amount_try)}</span>
             </div>

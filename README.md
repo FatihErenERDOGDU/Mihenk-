@@ -11,13 +11,17 @@ npm run install:all   # bağımlılıkları kurar (ilk seferde birkaç dakika)
 npm run seed          # demo mağaza: demo@mihenk.app / demo1234
 npm run dev:server    # 1. terminal: API, http://localhost:3000
 npm run dev:web       # 2. terminal: arayüz, http://localhost:5173
-npm test              # 15 API ve hesaplama testi
+npm test              # API ve hesaplama testleri
 ```
 
 Tarayıcıda http://localhost:5173 adresini açıp demo hesapla giriş yapın.
 Geliştirme ortamında kurlar demo amaçlı kendiliğinden oynar; kapatmak için `MIHENK_RATE_SIMULATE=0`.
 
 Tek terminalde çalıştırmak için: `npm run build` sonra `npm start` ve http://localhost:3000
+
+## cPanel hosting paketi
+
+`npm run build:hosting` komutu `hosting/paket/` klasörünü hazırlar. İçeriğini zipleyip hostinge yükleyin; adımlar `hosting/KURULUM.txt` dosyasında.
 
 ## Ücretsiz tanıtım sunucusu (Koyeb)
 
@@ -36,6 +40,23 @@ Depodaki `render.yaml` dosyası Render.com'un ücretsiz planında herkese açık
 3. Birkaç dakikada `https://mihenk-demo.onrender.com` benzeri bir adres açılır. Giriş: `demo@mihenk.app` / `demo1234`.
 
 Notlar: ücretsiz sunucu 15 dakika boş kalınca uyur, ilk açılış 30-60 sn sürebilir. Disk kalıcı değildir; her uyanışta demo veriler (`MIHENK_DEMO=1`) baştan yüklenir, yani ziyaretçilerin yaptığı değişiklikler kendiliğinden sıfırlanır. Gerçek müşteri verisi için kullanmayın.
+
+## Menü
+
+| Başlık | Sayfalar |
+|---|---|
+| Mağaza | Kategoriler, Ürünler (görsel, SKU, marka, Excel/CSV), Alış (bireyden gider pusulası, toptancıdan alış), Satış |
+| Finans | Giderler, Kasa (nakit hareketleri ve gün sonu sayımı), Kar-Zarar |
+| Pazaryeri | Trendyol, Hepsiburada, N11, Pazarama, Amazon, İdefix, Hakediş Takibi |
+| Muhasebe | Müşteriler, Fatura |
+| Yönetim | Kullanıcılar, Ayarlar |
+| Diğer (kapalı durur) | Özet, Tamir & Sipariş, Birikim & Altın Günü, Kurlar, vitrin ve takip sayfaları |
+
+Dış bağlantı gerektiren kısımlar:
+
+- **Pazaryerleri:** API bağlantısı yoktur. Siparişler elle girilir; stok, komisyon, hakediş ve kâr buradan hesaplanır. Ürün listesi CSV olarak indirilir.
+- **Fatura:** GİB'e gönderim yoktur. Özel matrah ve KDV hesaplanır, fatura portalda veya entegratörde kesilir, resmî numarası sisteme yazılır.
+- **Kasa:** ayrıca tutulmaz; nakit satış, alış, gider ve tahsilat kayıtlarından türetilir.
 
 ## 1. aşamada olanlar
 

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState, type ReactNode } from "react";
-import { api } from "../api";
+import { api, daysAgo, monthStart, today, yearStart } from "../api";
 
 export function useApi<T = any>(path: string | null, deps: unknown[] = []) {
   const [data, setData] = useState<T | null>(null);
@@ -28,7 +28,7 @@ export function PageHeader({ title, subtitle, actions }: { title: string; subtit
         <h1>{title}</h1>
         {subtitle && <p className="muted">{subtitle}</p>}
       </div>
-      {actions && <div className="row gap">{actions}</div>}
+      {actions && <div className="row gap wrap">{actions}</div>}
     </header>
   );
 }
@@ -111,4 +111,22 @@ export function toast(msg: string, tone: "good" | "bad" = "good") {
 export function ErrorBox({ error }: { error: string | null }) {
   if (!error) return null;
   return <div className="alert bad">{error}</div>;
+}
+
+export interface Range { from: string; to: string }
+export const thisMonth = (): Range => ({ from: monthStart(), to: today() });
+
+export function RangePicker({ value, onChange }: { value: Range; onChange: (r: Range) => void }) {
+  const presets: [string, string][] = [["Bugün", today()], ["7 gün", daysAgo(6)], ["Bu ay", monthStart()], ["Bu yıl", yearStart()]];
+  return (
+    <div className="row gap wrap">
+      <div className="segmented">
+        {presets.map(([label, from]) => (
+          <button key={label} className={value.from === from && value.to === today() ? "on" : ""} onClick={() => onChange({ from, to: today() })}>{label}</button>
+        ))}
+      </div>
+      <input type="date" aria-label="Başlangıç" value={value.from} max={value.to} onChange={(e) => e.target.value && onChange({ ...value, from: e.target.value })} style={{ width: 150 }} />
+      <input type="date" aria-label="Bitiş" value={value.to} min={value.from} onChange={(e) => e.target.value && onChange({ ...value, to: e.target.value })} style={{ width: 150 }} />
+    </div>
+  );
 }

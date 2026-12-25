@@ -1,7 +1,7 @@
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 import { audit } from "../db.js";
-import { getRate, HttpError, mgOfTry } from "../domain.js";
+import { assertCashAllowed, getRate, getSettings, HttpError, mgOfTry } from "../domain.js";
 import { notify } from "../notify.js";
 
 const fmtG = (mg: number) => (mg / 1000).toLocaleString("tr-TR", { maximumFractionDigits: 3 });
@@ -45,15 +45,16 @@ export async function savingsRoutes(app: FastifyInstance) {
   /** TL yatırma: o anki satış kuruyla grama çevrilir, altın fiyatı sabitlenir */
   app.post("/savings/:id/deposit", async (req) => {
     const id = Number((req.params as { id: string }).id);
-    const b = z.object({ amount_try: z.number().int().positive() }).parse(req.body);
+    const b = z.object({ amount_try: z.number().int().positive(), method: z.enum(["cash", "card", "transfer"]).nullable().optional() }).parse(req.body);
     const a = db.prepare("SELECT * FROM savings_accounts WHERE id=? AND store_id=? AND status='open'").get(id, req.user.sid) as
       | { rate_code: string; customer_id: number }
       | undefined;
     if (!a) throw new HttpError(404, "Açık hesap bulunamadı.");
+    if (b.method === "cash") assertCashAllowed(getSettings(db, req.user.sid), b.amount_try);
     const rate = getRate(db, req.user.sid, a.rate_code);
     const perGram = rate.unit === "gram" ? rate.sell : Math.round((rate.sell * 1000) / (rate.weight_mg ?? 1000));
     const mg = mgOfTry(b.amount_try, perGram);
-    db.prepare("INSERT INTO savings_movements (account_id,amount_try,rate,weight_mg,kind) VALUES (?,?,?,?,'deposit')").run(id, b.amount_try, perGram, mg);
+    db.prepare("INSERT INTO savings_movements (account_id,amount_try,rate,weight_mg,kind,method) VALUES (?,?,?,?,'deposit',?)").run(id, b.amount_try, perGram, mg, b.method ?? null);
     const total = (db.prepare("SELECT SUM(weight_mg) AS t FROM savings_movements WHERE account_id=?").get(id) as { t: number }).t;
     audit(db, req.user.sid, req.user.uid, "savings.deposit", "savings", id, b);
     await notify(db, a.customer_id, "savings_deposit", { gram: fmtG(mg), total: fmtG(total) });

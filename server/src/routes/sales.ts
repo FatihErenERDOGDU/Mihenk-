@@ -54,9 +54,10 @@ export function quoteSale(db: DB, req: FastifyRequest, input: SaleInput) {
       if (seen.has(it.product_id)) throw new HttpError(400, "Aynı ürün sepette iki kez var.");
       seen.add(it.product_id);
       const p = db.prepare("SELECT * FROM products WHERE id=? AND store_id=?").get(it.product_id, sid) as
-        | { id: number; name: string; status: string; pricing: "gram" | "piece"; rate_code: string | null; milyem: number; weight_mg: number; labor_milyem: number; cost_has_mg: number; barcode: string }
+        | { id: number; name: string; status: string; pricing: "gram" | "piece"; rate_code: string | null; milyem: number; weight_mg: number; labor_milyem: number; cost_has_mg: number; barcode: string; active: number }
         | undefined;
       if (!p) throw new HttpError(404, `Ürün bulunamadı (#${it.product_id}).`);
+      if (!p.active) throw new HttpError(409, `${p.name} (${p.barcode}) pasif; satmak için önce aktife alın.`);
       if (p.status !== "in_stock") throw new HttpError(409, `${p.name} (${p.barcode}) stokta değil.`);
       const pr = priceProduct(db, sid, p);
       lines.push({
@@ -147,6 +148,52 @@ export function quoteSale(db: DB, req: FastifyRequest, input: SaleInput) {
   };
 }
 
+/** Fiyatlanmış satışı kaydeder: kalemler, ödemeler, stok ve cari birlikte işlenir. */
+export function insertSale(db: DB, req: FastifyRequest, input: SaleInput, q: ReturnType<typeof quoteSale>, channel = "store"): number {
+  return db.transaction(() => {
+    const r = db
+      .prepare(
+        `INSERT INTO sales (store_id,branch_id,user_id,customer_id,subtotal_try,discount_try,total_try,total_has_mg,cost_has_mg,has_rate,note,channel)
+         VALUES (?,?,?,?,?,?,?,?,?,?,?,?)`,
+      )
+      .run(req.user.sid, req.user.bid, req.user.uid, q.customer?.id ?? null, q.subtotal_try, q.discount_try, q.total_try, q.total_has_mg, q.cost_has_mg, q.has_rate, input.note ?? null, channel);
+    const id = Number(r.lastInsertRowid);
+    const ins = db.prepare(
+      `INSERT INTO sale_items (sale_id,product_id,rate_code,description,qty,milyem,weight_mg,labor_milyem,has_mg,cost_has_mg,price_try)
+       VALUES (?,?,?,?,?,?,?,?,?,?,?)`,
+    );
+    for (const l of q.lines) {
+      ins.run(id, l.product_id, l.rate_code, l.description, l.qty, l.milyem, l.weight_mg, l.labor_milyem, l.has_mg, l.cost_has_mg, l.price_try);
+      if (l.product_id) {
+        const u = db.prepare("UPDATE products SET status='sold', sold_at=datetime('now','localtime') WHERE id=? AND status='in_stock'").run(l.product_id);
+        if (u.changes !== 1) throw new HttpError(409, `${l.description} az önce başka bir satışta satıldı.`);
+      }
+    }
+    const pay = db.prepare("INSERT INTO sale_payments (sale_id,method,amount_try,installments,gold_has_mg,reference) VALUES (?,?,?,?,?,?)");
+    for (const p of q.payments) {
+      pay.run(id, p.method, p.amount_try, p.installments ?? null, p.gold_has_mg ?? null, p.reference ?? null);
+      if (p.method === "gold")
+        db.prepare("INSERT INTO scrap_pool (store_id,source,ref_id,has_mg,weight_mg) VALUES (?,?,?,?,?)").run(req.user.sid, "sale_trade_in", id, p.gold_has_mg, p.gold_weight_mg);
+      if (p.method === "account")
+        db.prepare("INSERT INTO ledger (store_id,customer_id,currency,amount,kind,ref_type,ref_id,user_id,note) VALUES (?,?,?,?,?,?,?,?,?)").run(
+          req.user.sid,
+          q.customer!.id,
+          "TRY",
+          p.amount_try,
+          "sale",
+          "sale",
+          id,
+          req.user.uid,
+          `Satış #${id} veresiye`,
+        );
+    }
+    return id;
+  })();
+}
+
+/** Satışın TL maliyeti: satış anındaki has kuruyla */
+export const COST_TRY = "CAST(ROUND(s.cost_has_mg * s.has_rate / 1000.0) AS INTEGER)";
+
 export async function saleRoutes(app: FastifyInstance) {
   const db = app.db;
   app.addHook("preHandler", app.auth);
@@ -161,61 +208,25 @@ export async function saleRoutes(app: FastifyInstance) {
     if (q.issues.length && !input.accept_warnings) throw new HttpError(428, "Uyarıları onaylayın.", q.issues);
     if (q.remaining_try !== 0) throw new HttpError(400, q.remaining_try > 0 ? "Ödeme toplamı eksik." : "Ödeme toplamı satış tutarını aşıyor.");
 
-    const saleId = db.transaction(() => {
-      const r = db
-        .prepare(
-          `INSERT INTO sales (store_id,branch_id,user_id,customer_id,subtotal_try,discount_try,total_try,total_has_mg,cost_has_mg,has_rate,note)
-           VALUES (?,?,?,?,?,?,?,?,?,?,?)`,
-        )
-        .run(req.user.sid, req.user.bid, req.user.uid, q.customer?.id ?? null, q.subtotal_try, q.discount_try, q.total_try, q.total_has_mg, q.cost_has_mg, q.has_rate, input.note ?? null);
-      const id = Number(r.lastInsertRowid);
-      const ins = db.prepare(
-        `INSERT INTO sale_items (sale_id,product_id,rate_code,description,qty,milyem,weight_mg,labor_milyem,has_mg,cost_has_mg,price_try)
-         VALUES (?,?,?,?,?,?,?,?,?,?,?)`,
-      );
-      for (const l of q.lines) {
-        ins.run(id, l.product_id, l.rate_code, l.description, l.qty, l.milyem, l.weight_mg, l.labor_milyem, l.has_mg, l.cost_has_mg, l.price_try);
-        if (l.product_id) {
-          const u = db.prepare("UPDATE products SET status='sold', sold_at=datetime('now','localtime') WHERE id=? AND status='in_stock'").run(l.product_id);
-          if (u.changes !== 1) throw new HttpError(409, `${l.description} az önce başka bir satışta satıldı.`);
-        }
-      }
-      const pay = db.prepare("INSERT INTO sale_payments (sale_id,method,amount_try,installments,gold_has_mg,reference) VALUES (?,?,?,?,?,?)");
-      for (const p of q.payments) {
-        pay.run(id, p.method, p.amount_try, p.installments ?? null, p.gold_has_mg ?? null, p.reference ?? null);
-        if (p.method === "gold")
-          db.prepare("INSERT INTO scrap_pool (store_id,source,ref_id,has_mg,weight_mg) VALUES (?,?,?,?,?)").run(req.user.sid, "sale_trade_in", id, p.gold_has_mg, p.gold_weight_mg);
-        if (p.method === "account")
-          db.prepare("INSERT INTO ledger (store_id,customer_id,currency,amount,kind,ref_type,ref_id,user_id,note) VALUES (?,?,?,?,?,?,?,?,?)").run(
-            req.user.sid,
-            q.customer!.id,
-            "TRY",
-            p.amount_try,
-            "sale",
-            "sale",
-            id,
-            req.user.uid,
-            `Satış #${id} veresiye`,
-          );
-      }
-      return id;
-    })();
+    const saleId = insertSale(db, req, input, q);
     audit(db, req.user.sid, req.user.uid, "sale.create", "sale", saleId, { total_try: q.total_try, warnings: q.issues.map((i) => i.code) });
     return { id: saleId, total_try: q.total_try };
   });
 
   app.get("/sales", async (req) => {
-    const { period = "today", limit = "100" } = req.query as { period?: string; limit?: string };
+    const { period = "today", limit = "100", channel = "" } = req.query as { period?: string; limit?: string; channel?: string };
     const since = period === "today" ? "date('now','localtime')" : period === "week" ? "date('now','-7 day')" : period === "month" ? "date('now','-30 day')" : "'1970-01-01'";
     return db
       .prepare(
-        `SELECT s.*, c.name AS customer_name, u.name AS user_name,
+        `SELECT s.*, c.name AS customer_name, u.name AS user_name, m.order_no,
+           ${COST_TRY} AS cost_try,
+           s.total_try - ${COST_TRY} - COALESCE(m.commission_try + m.shipping_try, 0) AS profit_try,
            (SELECT group_concat(description, ', ') FROM sale_items WHERE sale_id=s.id) AS items,
            (SELECT group_concat(method, ',') FROM sale_payments WHERE sale_id=s.id) AS methods
-         FROM sales s LEFT JOIN customers c ON c.id=s.customer_id LEFT JOIN users u ON u.id=s.user_id
-         WHERE s.store_id=? AND s.created_at >= ${since} ORDER BY s.id DESC LIMIT ?`,
+         FROM sales s LEFT JOIN customers c ON c.id=s.customer_id LEFT JOIN users u ON u.id=s.user_id LEFT JOIN marketplace_orders m ON m.sale_id=s.id
+         WHERE s.store_id=? AND (?='' OR s.channel=?) AND s.created_at >= ${since} ORDER BY s.created_at DESC, s.id DESC LIMIT ?`,
       )
-      .all(req.user.sid, Math.min(500, Number(limit)));
+      .all(req.user.sid, channel, channel, Math.min(500, Number(limit)));
   });
 
   app.get("/sales/:id", async (req) => {
@@ -228,6 +239,7 @@ export async function saleRoutes(app: FastifyInstance) {
       sale: s,
       items: db.prepare("SELECT * FROM sale_items WHERE sale_id=?").all(id),
       payments: db.prepare("SELECT * FROM sale_payments WHERE sale_id=?").all(id),
+      order: db.prepare("SELECT * FROM marketplace_orders WHERE sale_id=?").get(id) ?? null,
       store: db.prepare("SELECT name, vkn FROM stores WHERE id=?").get(req.user.sid),
     };
   });
@@ -240,8 +252,11 @@ export async function saleRoutes(app: FastifyInstance) {
     if (!s) throw new HttpError(404, "Satış bulunamadı.");
     if (s.status !== "completed") throw new HttpError(409, "Satış zaten iptal.");
     if (s.invoice_status === "sent") throw new HttpError(409, "Faturası gönderilmiş satış iptal edilemez; iade faturası düzenleyin.");
+    if (db.prepare("SELECT 1 FROM marketplace_orders WHERE sale_id=? AND paid_at IS NOT NULL").get(id))
+      throw new HttpError(409, "Bu siparişin hakedişi ödendi görünüyor. Önce Hakediş Takibi'nden ödendi işaretini kaldırın.");
     db.transaction(() => {
-      db.prepare("UPDATE sales SET status='cancelled', note=COALESCE(note,'') || ? WHERE id=?").run(` [İptal: ${reason}]`, id);
+      db.prepare("UPDATE invoices SET status='cancelled' WHERE sale_id=? AND status='draft'").run(id);
+      db.prepare("UPDATE sales SET status='cancelled', invoice_status='none', note=COALESCE(note,'') || ? WHERE id=?").run(` [İptal: ${reason}]`, id);
       db.prepare("UPDATE products SET status='in_stock', sold_at=NULL WHERE id IN (SELECT product_id FROM sale_items WHERE sale_id=? AND product_id IS NOT NULL)").run(id);
       db.prepare("DELETE FROM scrap_pool WHERE source='sale_trade_in' AND ref_id=?").run(id);
       db.prepare("INSERT INTO ledger (store_id,customer_id,currency,amount,kind,ref_type,ref_id,user_id,note) SELECT store_id,customer_id,currency,-amount,'sale_cancel','sale',ref_id,?,? FROM ledger WHERE ref_type='sale' AND ref_id=? AND kind='sale'").run(

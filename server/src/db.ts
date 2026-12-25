@@ -316,10 +316,134 @@ CREATE TABLE IF NOT EXISTS audit_log (
   created_at TEXT NOT NULL DEFAULT (datetime('now','localtime'))
 );
 
+-- İşletme giderleri (kira, maaş, elektrik...). Silinmez, iptal edilir.
+CREATE TABLE IF NOT EXISTS expenses (
+  id INTEGER PRIMARY KEY,
+  store_id INTEGER NOT NULL REFERENCES stores(id),
+  branch_id INTEGER REFERENCES branches(id),
+  user_id INTEGER REFERENCES users(id),
+  category TEXT NOT NULL,
+  description TEXT,
+  amount_try INTEGER NOT NULL CHECK (amount_try > 0),
+  method TEXT NOT NULL CHECK (method IN ('cash','card','transfer')),
+  expense_date TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active','cancelled')),
+  created_at TEXT NOT NULL DEFAULT (datetime('now','localtime'))
+);
+
+-- Kasaya elle giriş/çıkış ve sayım farkları. amount_try > 0 giriş, < 0 çıkış.
+CREATE TABLE IF NOT EXISTS cash_movements (
+  id INTEGER PRIMARY KEY,
+  store_id INTEGER NOT NULL REFERENCES stores(id),
+  user_id INTEGER REFERENCES users(id),
+  kind TEXT NOT NULL CHECK (kind IN ('opening','in','out','count')),
+  amount_try INTEGER NOT NULL,
+  note TEXT,
+  created_at TEXT NOT NULL DEFAULT (datetime('now','localtime'))
+);
+
+CREATE TABLE IF NOT EXISTS cash_counts (
+  id INTEGER PRIMARY KEY,
+  store_id INTEGER NOT NULL REFERENCES stores(id),
+  user_id INTEGER REFERENCES users(id),
+  expected_try INTEGER NOT NULL,
+  counted_try INTEGER NOT NULL,
+  note TEXT,
+  created_at TEXT NOT NULL DEFAULT (datetime('now','localtime'))
+);
+
+-- Toptancıdan ürün alışı: ürünler stoğa girer, bedel has cariye ya da kasaya/bankaya yazılır
+CREATE TABLE IF NOT EXISTS purchases (
+  id INTEGER PRIMARY KEY,
+  store_id INTEGER NOT NULL REFERENCES stores(id),
+  branch_id INTEGER NOT NULL REFERENCES branches(id),
+  user_id INTEGER REFERENCES users(id),
+  supplier_id INTEGER NOT NULL REFERENCES customers(id),
+  doc_no TEXT,
+  purchase_date TEXT NOT NULL,
+  payment TEXT NOT NULL CHECK (payment IN ('account','cash','transfer')),
+  total_has_mg INTEGER NOT NULL,
+  total_try INTEGER NOT NULL DEFAULT 0,
+  item_count INTEGER NOT NULL,
+  status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active','cancelled')),
+  created_at TEXT NOT NULL DEFAULT (datetime('now','localtime'))
+);
+
+CREATE TABLE IF NOT EXISTS marketplace_accounts (
+  store_id INTEGER NOT NULL REFERENCES stores(id),
+  code TEXT NOT NULL,
+  shop_name TEXT,
+  seller_id TEXT,
+  commission_permille INTEGER NOT NULL DEFAULT 0,
+  shipping_try INTEGER NOT NULL DEFAULT 0,
+  payout_days INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY (store_id, code)
+);
+
+-- Pazaryeri siparişi bir satışa bağlıdır; hakediş = satış - komisyon - kargo
+CREATE TABLE IF NOT EXISTS marketplace_orders (
+  id INTEGER PRIMARY KEY,
+  store_id INTEGER NOT NULL REFERENCES stores(id),
+  sale_id INTEGER NOT NULL UNIQUE REFERENCES sales(id),
+  marketplace TEXT NOT NULL,
+  order_no TEXT NOT NULL,
+  commission_try INTEGER NOT NULL DEFAULT 0,
+  shipping_try INTEGER NOT NULL DEFAULT 0,
+  status TEXT NOT NULL DEFAULT 'new' CHECK (status IN ('new','shipped','delivered')),
+  delivered_at TEXT,
+  due_date TEXT,
+  paid_at TEXT,
+  UNIQUE (store_id, marketplace, order_no)
+);
+
+CREATE TABLE IF NOT EXISTS invoices (
+  id INTEGER PRIMARY KEY,
+  store_id INTEGER NOT NULL REFERENCES stores(id),
+  sale_id INTEGER NOT NULL REFERENCES sales(id),
+  user_id INTEGER REFERENCES users(id),
+  kind TEXT NOT NULL CHECK (kind IN ('earsiv','efatura')),
+  buyer_name TEXT NOT NULL,
+  buyer_tax_no TEXT,
+  buyer_address TEXT,
+  total_try INTEGER NOT NULL,
+  gold_try INTEGER NOT NULL,      -- özel matrah: KDV'siz altın bedeli
+  base_try INTEGER NOT NULL,      -- KDV matrahı (işçilik)
+  vat_try INTEGER NOT NULL,
+  vat_percent INTEGER NOT NULL,
+  official_no TEXT,
+  issued_at TEXT,
+  status TEXT NOT NULL DEFAULT 'draft' CHECK (status IN ('draft','sent','cancelled')),
+  created_at TEXT NOT NULL DEFAULT (datetime('now','localtime'))
+);
+
+CREATE INDEX IF NOT EXISTS ix_expenses_store_date ON expenses(store_id, expense_date);
 CREATE INDEX IF NOT EXISTS ix_products_store_status ON products(store_id, status);
 CREATE INDEX IF NOT EXISTS ix_sales_store_date ON sales(store_id, created_at);
 CREATE INDEX IF NOT EXISTS ix_ledger_customer ON ledger(customer_id);
 `;
+
+/** Sonradan eklenen sütunlar: önceki sürümle açılmış veritabanlarına da eklenir. */
+const ADDED_COLUMNS: [table: string, column: string, definition: string][] = [
+  ["categories", "description", "TEXT"],
+  ["categories", "active", "INTEGER NOT NULL DEFAULT 1"],
+  ["products", "sku", "TEXT"],
+  ["products", "brand", "TEXT"],
+  ["products", "image", "TEXT"],
+  ["products", "active", "INTEGER NOT NULL DEFAULT 1"],
+  ["products", "purchase_id", "INTEGER REFERENCES purchases(id)"],
+  ["customers", "email", "TEXT"],
+  ["customers", "active", "INTEGER NOT NULL DEFAULT 1"],
+  ["sales", "channel", "TEXT NOT NULL DEFAULT 'store'"],
+  ["ledger", "method", "TEXT"],
+  ["savings_movements", "method", "TEXT"],
+];
+
+function migrate(db: DB) {
+  for (const [table, column, definition] of ADDED_COLUMNS) {
+    const cols = db.pragma(`table_info(${table})`) as { name: string }[];
+    if (!cols.some((c) => c.name === column)) db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${definition}`);
+  }
+}
 
 export function openDb(file = process.env.MIHENK_DB ?? "data/mihenk.db"): DB {
   if (file !== ":memory:") mkdirSync(dirname(file), { recursive: true });
@@ -327,6 +451,7 @@ export function openDb(file = process.env.MIHENK_DB ?? "data/mihenk.db"): DB {
   db.pragma("journal_mode = WAL");
   db.pragma("foreign_keys = ON");
   db.exec(SCHEMA);
+  migrate(db);
   return db;
 }
 

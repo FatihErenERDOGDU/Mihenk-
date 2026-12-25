@@ -1,0 +1,55 @@
+MİHENK - cPanel HOSTING KURULUMU
+================================
+
+Gerekenler: cPanel'de "Setup Node.js App" (Node.js Selector) özelliği, Node.js 20 veya 22.
+MySQL GEREKMEZ. Mihenk kendi veritabanını (SQLite) tek bir dosyada tutar.
+
+1) Dosyaları yükleyin
+   - cPanel > Dosya Yöneticisi'nde ana dizinde (public_html'in DIŞINDA) "mihenk" adlı bir klasör açın.
+   - mihenk-hosting.zip içindekileri bu klasöre yükleyip çıkartın.
+     Klasörde şunlar olmalı: app.js, server.mjs, package.json, public/, data/
+
+2) Node.js uygulamasını oluşturun
+   cPanel > Setup Node.js App > CREATE APPLICATION
+   - Node.js version ........: 22 (yoksa 20)
+   - Application mode .......: Production
+   - Application root .......: mihenk
+   - Application URL ........: uygulamanın açılacağı alan adı / alt alan adı (örn. demo.siteadi.com)
+   - Application startup file: app.js
+   CREATE'e basın.
+
+3) Paketleri kurun
+   Aynı ekranda "Run NPM Install" düğmesine basın (package.json'u okur, sadece better-sqlite3 kurulur).
+   Sonra "RESTART" deyin.
+
+4) Açın
+   Adrese girin. Giriş: demo@mihenk.app / demo1234
+
+ESKİ SÜRÜMDEN GÜNCELLEME
+   - Önce mihenk/data/ klasörünü yedek olarak indirin. Bu klasörü SİLMEYİN, kayıtlarınız orada.
+   - app.js, server.mjs, package.json ve public/ klasörünü yenileriyle değiştirin.
+   - Setup Node.js App ekranında RESTART deyin. Veritabanı ilk açılışta kendiliğinden güncellenir,
+     mevcut kayıtlar korunur. mihenk-veritabani.zip dosyasını YÜKLEMEYİN, kayıtlarınızın üstüne yazar.
+
+VERİTABANI
+   - İçe aktarma (import) GEREKMEZ. Uygulama ilk açılışta data/mihenk.db dosyasını kendisi oluşturur
+     ve demo mağazayı (ürünler, müşteriler, satışlar) yükler.
+   - İsterseniz ayrıca gönderilen mihenk-veritabani.zip içindeki mihenk.db dosyasını
+     mihenk/data/ klasörüne koyabilirsiniz (yalnızca ilk kurulumda); sonuç aynıdır.
+   - Yedek almak için mihenk/data/ klasörünü indirmeniz yeterli.
+
+ORTAM DEĞİŞKENLERİ (isteğe bağlı, boş bırakılabilir)
+   MIHENK_DEMO=1            Veritabanı boşsa demo veriyi yükler (varsayılan: 1)
+   MIHENK_RATE_SIMULATE=1   Kurları demo amaçlı oynatır (varsayılan: 1)
+   MIHENK_JWT_SECRET        Boş bırakılırsa otomatik üretilip data/.jwt-secret dosyasına yazılır
+
+SORUN ÇIKARSA
+   - "Run NPM Install" hata verirse: Node sürümünü 22 veya 20 seçip tekrar deneyin.
+     better-sqlite3 hazır derlenmiş dosyasını GitHub'dan indirir; hosting dışarı bağlantıyı
+     engelliyorsa derleme araçları (make, g++) gerekir, hosting firmasına sorun.
+   - Hata kaydı: mihenk klasöründeki stderr.log dosyası.
+
+GERÇEK KULLANIMDAN ÖNCE
+   - Bu paket demo mağazayla açılır. Kullanıcılar sayfasından demo hesabın şifresini değiştirin.
+   - Kurlar demo amaçlı oynar. MIHENK_RATE_SIMULATE=0 yapıp kurları elle girin veya lisanslı besleme bağlayın.
+   - Pazaryeri siparişleri elle girilir, faturalar GİB portalında veya entegratörde kesilir.

@@ -126,6 +126,12 @@ export function checkCompliance(settings: Record<string, string>, input: Complia
   return issues;
 }
 
+/** Tek kalem nakit ödeme/tahsilat, tevsik sınırını aşamaz (ayarda "uyar" seçiliyse serbest) */
+export function assertCashAllowed(settings: Record<string, string>, cashTry: number) {
+  const block = checkCompliance({ ...settings, kyc_mode: "warn" }, { totalTry: cashTry, cashTry, customer: null }).find((i) => i.level === "block");
+  if (block) throw new HttpError(422, block.message);
+}
+
 export class HttpError extends Error {
   constructor(public status: number, message: string, public details?: unknown) {
     super(message);

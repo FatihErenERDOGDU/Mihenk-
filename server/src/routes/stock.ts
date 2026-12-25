@@ -2,7 +2,7 @@ import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 import { requireRole } from "../app.js";
 import { audit } from "../db.js";
-import { HttpError, nextBarcode, priceProduct, type ProductLike } from "../domain.js";
+import { hasOf, HttpError, nextBarcode, priceProduct, type ProductLike } from "../domain.js";
 
 const productSchema = z.object({
   name: z.string().min(2),
@@ -17,6 +17,23 @@ const productSchema = z.object({
   barcode: z.string().min(4).optional(),
   branch_id: z.number().int().optional(),
   note: z.string().nullable().optional(),
+  sku: z.string().max(80).nullable().optional(),
+  brand: z.string().max(80).nullable().optional(),
+  // Tarayıcıda küçültülmüş görsel (data URL)
+  image: z.string().max(200_000, "Görsel çok büyük").regex(/^data:image\/(jpeg|png|webp);base64,/, "Geçersiz görsel").nullable().optional(),
+  active: z.boolean().optional(),
+});
+
+const importRow = z.object({
+  name: z.string().min(2),
+  category: z.string().optional(),
+  milyem: z.number().int().min(1).max(1000),
+  weight_mg: z.number().int().positive(),
+  labor_milyem: z.number().int().min(0).max(1000).default(0),
+  cost_has_mg: z.number().int().min(0).optional(),
+  barcode: z.string().min(4).optional(),
+  sku: z.string().max(80).optional(),
+  brand: z.string().max(80).optional(),
 });
 
 export async function stockRoutes(app: FastifyInstance) {
@@ -25,11 +42,32 @@ export async function stockRoutes(app: FastifyInstance) {
 
   const withPrice = <T extends ProductLike>(sid: number, p: T) => ({ ...p, ...priceProduct(db, sid, p) });
 
-  app.get("/categories", async (req) => db.prepare("SELECT * FROM categories WHERE store_id=? ORDER BY name").all(req.user.sid));
+  app.get("/categories", async (req) =>
+    db
+      .prepare(
+        `SELECT c.*, (SELECT COUNT(*) FROM products p WHERE p.category_id=c.id AND p.status='in_stock') AS product_count
+         FROM categories c WHERE c.store_id=? ORDER BY c.name`,
+      )
+      .all(req.user.sid),
+  );
   app.post("/categories", async (req) => {
-    const b = z.object({ name: z.string().min(2) }).parse(req.body);
-    const r = db.prepare("INSERT INTO categories (store_id,name) VALUES (?,?)").run(req.user.sid, b.name.toLocaleUpperCase("tr-TR"));
+    requireRole(req, "owner", "manager");
+    const b = z.object({ name: z.string().trim().min(2), description: z.string().nullable().optional() }).parse(req.body);
+    const name = b.name.toLocaleUpperCase("tr-TR");
+    if (db.prepare("SELECT 1 FROM categories WHERE store_id=? AND name=?").get(req.user.sid, name)) throw new HttpError(409, "Bu kategori zaten var.");
+    const r = db.prepare("INSERT INTO categories (store_id,name,description) VALUES (?,?,?)").run(req.user.sid, name, b.description ?? null);
     return { id: Number(r.lastInsertRowid) };
+  });
+  app.put("/categories/:id", async (req) => {
+    requireRole(req, "owner", "manager");
+    const id = Number((req.params as { id: string }).id);
+    const b = z.object({ name: z.string().trim().min(2), description: z.string().nullable().optional(), active: z.boolean() }).parse(req.body);
+    const name = b.name.toLocaleUpperCase("tr-TR");
+    if (!db.prepare("SELECT 1 FROM categories WHERE id=? AND store_id=?").get(id, req.user.sid)) throw new HttpError(404, "Kategori bulunamadı.");
+    if (db.prepare("SELECT 1 FROM categories WHERE store_id=? AND name=? AND id<>?").get(req.user.sid, name, id)) throw new HttpError(409, "Bu kategori zaten var.");
+    db.prepare("UPDATE categories SET name=?, description=?, active=? WHERE id=?").run(name, b.description ?? null, Number(b.active), id);
+    audit(db, req.user.sid, req.user.uid, "category.update", "category", id, b);
+    return { ok: true };
   });
 
   app.get("/suppliers", async (req) => db.prepare("SELECT * FROM suppliers WHERE store_id=? ORDER BY name").all(req.user.sid));
@@ -45,8 +83,9 @@ export async function stockRoutes(app: FastifyInstance) {
         q: z.string().optional(),
         status: z.string().default("in_stock"),
         category_id: z.coerce.number().optional(),
+        active: z.enum(["0", "1"]).optional(),
         idle_days: z.coerce.number().optional(),
-        limit: z.coerce.number().max(500).default(200),
+        limit: z.coerce.number().max(5000).default(500),
       })
       .parse(req.query);
     const where = ["p.store_id=?"];
@@ -60,8 +99,12 @@ export async function stockRoutes(app: FastifyInstance) {
       args.push(q.category_id);
     }
     if (q.q) {
-      where.push("(p.name LIKE ? OR p.barcode LIKE ?)");
-      args.push(`%${q.q}%`, `%${q.q}%`);
+      where.push("(p.name LIKE ? OR p.barcode LIKE ? OR p.sku LIKE ? OR p.brand LIKE ?)");
+      args.push(...Array(4).fill(`%${q.q}%`));
+    }
+    if (q.active) {
+      where.push("p.active=?");
+      args.push(Number(q.active));
     }
     if (q.idle_days) {
       where.push("p.created_at < date('now', ?)");
@@ -113,8 +156,8 @@ export async function stockRoutes(app: FastifyInstance) {
     const barcode = b.barcode ?? nextBarcode(db, req.user.sid);
     const r = db
       .prepare(
-        `INSERT INTO products (store_id,branch_id,barcode,name,category_id,supplier_id,pricing,rate_code,milyem,weight_mg,labor_milyem,cost_has_mg,note)
-         VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+        `INSERT INTO products (store_id,branch_id,barcode,name,category_id,supplier_id,pricing,rate_code,milyem,weight_mg,labor_milyem,cost_has_mg,note,sku,brand,image)
+         VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
       )
       .run(
         req.user.sid,
@@ -130,9 +173,37 @@ export async function stockRoutes(app: FastifyInstance) {
         b.labor_milyem,
         b.cost_has_mg,
         b.note ?? null,
+        b.sku ?? null,
+        b.brand ?? null,
+        b.image ?? null,
       );
-    audit(db, req.user.sid, req.user.uid, "product.create", "product", Number(r.lastInsertRowid), b);
+    audit(db, req.user.sid, req.user.uid, "product.create", "product", Number(r.lastInsertRowid), { ...b, image: undefined });
     return { id: Number(r.lastInsertRowid), barcode };
+  });
+
+  /** Excel/CSV'den toplu ürün girişi. Bir satır hatalıysa hiçbiri eklenmez. */
+  app.post("/products/import", async (req) => {
+    requireRole(req, "owner", "manager");
+    const { rows } = z.object({ rows: z.array(importRow).min(1, "Dosyada ürün yok").max(2000) }).parse(req.body);
+    const sid = req.user.sid;
+    db.transaction(() => {
+      rows.forEach((row, i) => {
+        let categoryId: number | null = null;
+        if (row.category?.trim()) {
+          const name = row.category.trim().toLocaleUpperCase("tr-TR");
+          const found = db.prepare("SELECT id FROM categories WHERE store_id=? AND name=?").get(sid, name) as { id: number } | undefined;
+          categoryId = found?.id ?? Number(db.prepare("INSERT INTO categories (store_id,name) VALUES (?,?)").run(sid, name).lastInsertRowid);
+        }
+        const barcode = row.barcode ?? nextBarcode(db, sid);
+        if (db.prepare("SELECT 1 FROM products WHERE store_id=? AND barcode=?").get(sid, barcode)) throw new HttpError(409, `${i + 1}. ürün: ${barcode} barkodu zaten kayıtlı.`);
+        db.prepare(
+          `INSERT INTO products (store_id,branch_id,barcode,name,category_id,pricing,milyem,weight_mg,labor_milyem,cost_has_mg,sku,brand)
+           VALUES (?,?,?,?,?,'gram',?,?,?,?,?,?)`,
+        ).run(sid, req.user.bid, barcode, row.name, categoryId, row.milyem, row.weight_mg, row.labor_milyem, row.cost_has_mg ?? hasOf(row.weight_mg, row.milyem), row.sku ?? null, row.brand ?? null);
+      });
+    })();
+    audit(db, sid, req.user.uid, "product.import", "product", undefined, { count: rows.length });
+    return { count: rows.length };
   });
 
   app.put("/products/:id", async (req) => {
@@ -146,9 +217,9 @@ export async function stockRoutes(app: FastifyInstance) {
     const sent = req.body as Record<string, unknown>;
     const keys = (Object.keys(b) as (keyof typeof b)[]).filter((k) => k in sent && k !== "barcode");
     if (keys.length) {
-      db.prepare(`UPDATE products SET ${keys.map((k) => `${k}=?`).join(",")} WHERE id=?`).run(...keys.map((k) => b[k] ?? null), id);
+      db.prepare(`UPDATE products SET ${keys.map((k) => `${k}=?`).join(",")} WHERE id=?`).run(...keys.map((k) => (typeof b[k] === "boolean" ? Number(b[k]) : (b[k] ?? null))), id);
     }
-    audit(db, req.user.sid, req.user.uid, "product.update", "product", id, b);
+    audit(db, req.user.sid, req.user.uid, "product.update", "product", id, { ...b, image: undefined });
     return { ok: true };
   });
 
