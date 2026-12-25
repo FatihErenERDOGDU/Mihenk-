@@ -248,7 +248,7 @@ export async function saleRoutes(app: FastifyInstance) {
     requireRole(req, "owner", "manager");
     const id = Number((req.params as { id: string }).id);
     const { reason } = z.object({ reason: z.string().min(3, "İptal nedeni yazın") }).parse(req.body);
-    const s = db.prepare("SELECT * FROM sales WHERE id=? AND store_id=?").get(id, req.user.sid) as { status: string; invoice_status: string } | undefined;
+    const s = db.prepare("SELECT * FROM sales WHERE id=? AND store_id=?").get(id, req.user.sid) as { status: string; invoice_status: string; birfatura_at: string | null } | undefined;
     if (!s) throw new HttpError(404, "Satış bulunamadı.");
     if (s.status !== "completed") throw new HttpError(409, "Satış zaten iptal.");
     if (s.invoice_status === "sent") throw new HttpError(409, "Faturası gönderilmiş satış iptal edilemez; iade faturası düzenleyin.");
@@ -266,6 +266,6 @@ export async function saleRoutes(app: FastifyInstance) {
       );
     })();
     audit(db, req.user.sid, req.user.uid, "sale.cancel", "sale", id, { reason });
-    return { ok: true };
+    return { ok: true, in_birfatura: !!s.birfatura_at };
   });
 }
