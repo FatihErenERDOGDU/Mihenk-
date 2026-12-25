@@ -55,8 +55,26 @@ Notlar: ücretsiz sunucu 15 dakika boş kalınca uyur, ilk açılış 30-60 sn s
 Dış bağlantı gerektiren kısımlar:
 
 - **Pazaryerleri:** API bağlantısı yoktur. Siparişler elle girilir; stok, komisyon, hakediş ve kâr buradan hesaplanır. Ürün listesi CSV olarak indirilir.
-- **Fatura:** GİB'e gönderim yoktur. Özel matrah ve KDV hesaplanır, fatura portalda veya entegratörde kesilir, resmî numarası sisteme yazılır.
+- **Fatura:** GİB'e gönderim yoktur. Özel matrah ve KDV hesaplanır, fatura BirFatura'da, portalda veya başka bir entegratörde kesilir. BirFatura bağlıysa numara ve PDF kendiliğinden gelir, değilse numara elle yazılır.
 - **Kasa:** ayrıca tutulmaz; nakit satış, alış, gider ve tahsilat kayıtlarından türetilir.
+
+## BirFatura bağlantısı
+
+Mihenk, BirFatura'nın [Özel Entegrasyon API](https://developers.birfatura.com/dokuman/ozel-entegrasyon-api) sözleşmesini (v1.0) uygular. İstekleri BirFatura atar, Mihenk cevaplar; bu yüzden Mihenk'in https ile açılan kalıcı bir adreste çalışması gerekir.
+
+1. Ayarlar → BirFatura bağlantısı: API şifresi oluşturup kopyalayın, mağaza bilgilerini doldurup bağlantıyı açın.
+2. BirFatura'da Özel Entegrasyon mağazası açın; web sitesi adresini ve API şifresini girin.
+3. Sipariş durumlarını getirip "Faturalanacak" durumunu seçin, satışları çekin.
+
+| Servis | Mihenk'teki karşılığı |
+|---|---|
+| `POST /api/orderStatus` | 1 Faturalanacak, 2 Kargolandı |
+| `POST /api/paymentMethods` | Satıştaki ödeme türleri, birden fazlaysa "Parçalı Ödeme" |
+| `POST /api/orders` | Tarih aralığındaki faturasız, iptal edilmemiş satışlar |
+| `POST /api/invoiceLinkUpdate` | Fatura no, tarih ve PDF bağlantısını satışa işler |
+| `POST /api/orderCargoUpdate` | Kargo takip bilgisini satışa işler |
+
+**Özel matrah:** BirFatura dokümanı bu senaryonun alanlarını açıklamıyor. Mihenk her ürünü iki satır gönderir: altın bedeli %0, işçilik ayarlardaki KDV oranıyla. İndirim satır fiyatlarından düşülmüş gider. BirFatura farklı bir biçim isterse yalnızca `server/src/routes/birfatura.ts` içindeki `toOrder` değişir.
 
 ## 1. aşamada olanlar
 
@@ -84,7 +102,7 @@ Dış bağlantı gerektiren kısımlar:
 
 ## Sonraki aşamalar
 
-2. e-Fatura / e-Arşiv (özel matrah) için lisanslı entegratör bağlantısı, banka hareketleri ve otomatik eşleştirme, PostgreSQL'e geçiş
+2. Banka hareketleri ve otomatik eşleştirme, PostgreSQL'e geçiş
 3. Mobil uygulama (patron ve tezgâh), müşteri uygulaması, WhatsApp kampanyaları, yapay zekâ (fotoğraftan ürün girişi, satış tahmini, doğal dille rapor)
 4. Toptancı (B2B) modülü, e-ticaret ve Instagram katalog, sanal POS, muhasebe programı aktarımı
 

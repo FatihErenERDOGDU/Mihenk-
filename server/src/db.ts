@@ -416,6 +416,20 @@ CREATE TABLE IF NOT EXISTS invoices (
   created_at TEXT NOT NULL DEFAULT (datetime('now','localtime'))
 );
 
+-- BirFatura özel entegrasyonu. Token açık metin tutulmaz, yalnızca özeti saklanır.
+CREATE TABLE IF NOT EXISTS birfatura (
+  store_id INTEGER PRIMARY KEY REFERENCES stores(id),
+  token_hash TEXT UNIQUE,
+  enabled INTEGER NOT NULL DEFAULT 0,
+  start_date TEXT NOT NULL DEFAULT (date('now','localtime')),
+  include_marketplaces INTEGER NOT NULL DEFAULT 0,
+  city TEXT,
+  town TEXT,
+  phone TEXT,
+  last_call_at TEXT,
+  last_call TEXT
+);
+
 CREATE INDEX IF NOT EXISTS ix_expenses_store_date ON expenses(store_id, expense_date);
 CREATE INDEX IF NOT EXISTS ix_products_store_status ON products(store_id, status);
 CREATE INDEX IF NOT EXISTS ix_sales_store_date ON sales(store_id, created_at);
@@ -436,6 +450,14 @@ const ADDED_COLUMNS: [table: string, column: string, definition: string][] = [
   ["sales", "channel", "TEXT NOT NULL DEFAULT 'store'"],
   ["ledger", "method", "TEXT"],
   ["savings_movements", "method", "TEXT"],
+  ["customers", "town", "TEXT"],
+  ["customers", "tax_office", "TEXT"],
+  ["sales", "birfatura_at", "TEXT"],
+  ["sales", "cargo_company", "TEXT"],
+  ["sales", "cargo_code", "TEXT"],
+  ["sales", "cargo_url", "TEXT"],
+  ["invoices", "source", "TEXT NOT NULL DEFAULT 'manual'"],
+  ["invoices", "pdf_url", "TEXT"],
 ];
 
 function migrate(db: DB) {

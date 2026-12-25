@@ -42,6 +42,16 @@ ORTAM DEĞİŞKENLERİ (isteğe bağlı, boş bırakılabilir)
    MIHENK_DEMO=1            Veritabanı boşsa demo veriyi yükler (varsayılan: 1)
    MIHENK_RATE_SIMULATE=1   Kurları demo amaçlı oynatır (varsayılan: 1)
    MIHENK_JWT_SECRET        Boş bırakılırsa otomatik üretilip data/.jwt-secret dosyasına yazılır
+   TZ=Europe/Istanbul       Sunucu yurt dışındaysa satış saatleri Türkiye saatiyle kaydedilsin diye ekleyin
+
+BIRFATURA BAĞLANTISI (isteğe bağlı)
+   - Mihenk https ile açılan kalıcı bir alan adında çalışmalı.
+   - Mihenk > Ayarlar > BirFatura bağlantısı: API şifresi oluşturup kopyalayın, mağaza ilini, ilçesini ve
+     telefonunu yazın, "Bağlantı açık" kutusunu işaretleyip kaydedin.
+   - BirFatura'da Özel Entegrasyon mağazası açın. Web sitesi adresine Mihenk'in adresini,
+     API Şifresi alanına kopyaladığınız şifreyi girin.
+   - Sipariş durumlarını getirin, "Faturalanacak" durumunu seçip siparişleri çekin.
+   - İlk faturayı kesmeden önce özel matrah ayarını BirFatura ve mali müşavirinizle netleştirin.
 
 SORUN ÇIKARSA
    - "Run NPM Install" hata verirse: Node sürümünü 22 veya 20 seçip tekrar deneyin.
@@ -52,4 +62,4 @@ SORUN ÇIKARSA
 GERÇEK KULLANIMDAN ÖNCE
    - Bu paket demo mağazayla açılır. Kullanıcılar sayfasından demo hesabın şifresini değiştirin.
    - Kurlar demo amaçlı oynar. MIHENK_RATE_SIMULATE=0 yapıp kurları elle girin veya lisanslı besleme bağlayın.
-   - Pazaryeri siparişleri elle girilir, faturalar GİB portalında veya entegratörde kesilir.
+   - Pazaryeri siparişleri elle girilir, faturalar BirFatura'da, GİB portalında veya entegratörde kesilir.

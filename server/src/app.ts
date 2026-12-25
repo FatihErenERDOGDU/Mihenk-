@@ -15,6 +15,7 @@ import { financeRoutes } from "./routes/finance.js";
 import { purchaseRoutes } from "./routes/purchases.js";
 import { marketplaceRoutes } from "./routes/marketplaces.js";
 import { invoiceRoutes } from "./routes/invoices.js";
+import { birfaturaRoutes, birfaturaSettingsRoutes } from "./routes/birfatura.js";
 import { RateHub } from "./rates.js";
 
 export interface AuthUser {
@@ -89,6 +90,8 @@ export async function buildApp(db: DB, opts: { logger?: boolean; jwtSecret?: str
   await app.register(purchaseRoutes, { prefix: "/api" });
   await app.register(marketplaceRoutes, { prefix: "/api" });
   await app.register(invoiceRoutes, { prefix: "/api" });
+  await app.register(birfaturaSettingsRoutes, { prefix: "/api" });
+  await app.register(birfaturaRoutes, { prefix: "/api" });
 
   app.addHook("onClose", async () => app.rates.stop());
   return app;

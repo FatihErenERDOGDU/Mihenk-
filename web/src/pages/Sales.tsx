@@ -78,8 +78,9 @@ export function Receipt() {
                   const reason = prompt("İptal nedeni");
                   if (!reason) return;
                   try {
-                    await api(`/sales/${sale.id}/cancel`, { body: { reason } });
-                    toast("Satış iptal edildi");
+                    const r = await api(`/sales/${sale.id}/cancel`, { body: { reason } });
+                    if (r.in_birfatura) alert("Satış iptal edildi. BirFatura bu satışı daha önce çekmişti; oradaki siparişe fatura kesmeyin.");
+                    else toast("Satış iptal edildi");
                     reload();
                   } catch (e) {
                     toast((e as Error).message, "bad");
@@ -105,6 +106,7 @@ export function Receipt() {
           Müşteri: <b style={{ color: "var(--text)" }}>{sale.customer_name ?? "Nihai tüketici"}</b>
           {order && <> · {CHANNEL_LABEL[sale.channel]} siparişi {order.order_no}</>}
           {sale.tc_no && <> · T.C. {sale.tc_no.slice(0, 3)}******{sale.tc_no.slice(-2)}</>}
+          {sale.cargo_code && <> · Kargo {sale.cargo_company} {sale.cargo_url ? <a href={sale.cargo_url} target="_blank" rel="noreferrer">{sale.cargo_code}</a> : sale.cargo_code}</>}
         </div>
         <table>
           <thead><tr><th>Ürün</th><th className="num">Gram</th><th className="num">Ayar</th><th className="num">Tutar</th></tr></thead>
