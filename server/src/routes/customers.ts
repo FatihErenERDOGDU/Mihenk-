@@ -22,6 +22,8 @@ const customerSchema = z.object({
   active: z.boolean().optional(),
   address: z.string().nullable().optional(),
   city: z.string().nullable().optional(),
+  town: z.string().nullable().optional(),
+  tax_office: z.string().nullable().optional(),
   birth_date: z.string().nullable().optional(),
   risk: z.enum(["low", "medium", "high"]).optional(),
   marketing_consent: z.boolean().optional(),
@@ -96,8 +98,8 @@ export async function customerRoutes(app: FastifyInstance) {
     if (b.tc_no && !validTcNo(b.tc_no)) throw new HttpError(400, "T.C. kimlik numarası geçersiz.");
     const r = db
       .prepare(
-        `INSERT INTO customers (store_id,kind,name,tc_no,vkn,phone,address,city,birth_date,risk,marketing_consent,note,email)
-         VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+        `INSERT INTO customers (store_id,kind,name,tc_no,vkn,phone,address,city,birth_date,risk,marketing_consent,note,email,town,tax_office)
+         VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
       )
       .run(
         req.user.sid,
@@ -113,6 +115,8 @@ export async function customerRoutes(app: FastifyInstance) {
         b.marketing_consent ? 1 : 0,
         b.note ?? null,
         b.email ?? null,
+        b.town ?? null,
+        b.tax_office ?? null,
       );
     audit(db, req.user.sid, req.user.uid, "customer.create", "customer", Number(r.lastInsertRowid));
     return { id: Number(r.lastInsertRowid) };

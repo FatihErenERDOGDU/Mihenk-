@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { api, dateTime, tl, toKurus } from "../api";
+import BirFatura from "../components/BirFatura";
 import { Field, PageHeader, toast, useApi } from "../components/ui";
 
 export default function Settings() {
@@ -42,6 +43,7 @@ export default function Settings() {
               <input name="bn" placeholder="Yeni şube adı" required /><button>Ekle</button>
             </form>
           </div>
+          <BirFatura />
         </div>
       </div>
       <div className="card flush" style={{ marginTop: 14 }}>

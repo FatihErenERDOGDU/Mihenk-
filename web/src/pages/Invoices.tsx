@@ -19,7 +19,9 @@ export default function Invoices() {
     <>
       <PageHeader title="Fatura" subtitle="Satışlardan fatura hazırlığı ve kesilen faturaların takibi" actions={<Segmented<Tab> value={tab} onChange={setTab} options={[["pending", `Faturasız satışlar (${d.pending.length})`], ["invoices", `Faturalar (${d.invoices.length})`]]} />} />
       <div className="alert info" style={{ marginBottom: 14 }}>
-        Bu sayfa faturayı GİB'e göndermez. Tutarları buradan alıp faturayı e-Arşiv portalında ya da entegratörünüzde kesin, sonra resmî numarasını buraya yazın.
+        {d.birfatura
+          ? "Faturayı BirFatura'da kesin, numarası ve PDF bağlantısı buraya kendiliğinden gelir. \"Fatura hazırla\" yalnızca BirFatura dışında keseceğiniz faturalar içindir; taslağı olan satış BirFatura'ya gönderilmez."
+          : "Bu sayfa faturayı GİB'e göndermez. Tutarları buradan alıp faturayı e-Arşiv portalında ya da entegratörünüzde kesin, sonra resmî numarasını buraya yazın. BirFatura kullanıyorsanız Ayarlar'dan bağlayın."}
       </div>
       <div className="grid g4" style={{ marginBottom: 14 }}>
         <Stat label="Faturasız satış" value={d.pending.length} tone={d.pending.length ? "warn" : undefined} hint={tl(d.pending.reduce((a: number, s: any) => a + s.total_try, 0))} />
@@ -34,9 +36,9 @@ export default function Invoices() {
             <tbody>{d.pending.map((s: any) => (
               <tr key={s.id}>
                 <td className="mono"><Link to={`/satislar/${s.id}`}>#{s.id}</Link></td><td>{date(s.created_at)}</td>
-                <td>{s.customer_name ?? <span className="muted">Nihai tüketici</span>}</td><td>{s.items}</td><td>{CHANNEL_LABEL[s.channel]}</td>
+                <td>{s.customer_name ?? <span className="muted">Nihai tüketici</span>}</td><td>{s.items}</td><td>{CHANNEL_LABEL[s.channel]} {s.birfatura_at && <Badge tone="gold">BirFatura'da</Badge>}</td>
                 <td className="num"><b>{tl(s.total_try)}</b></td>
-                <td className="right"><button className="small primary" onClick={() => setSale(s)}>Fatura hazırla</button></td>
+                <td className="right"><button className="small primary" onClick={() => { if (!s.birfatura_at || confirm("BirFatura bu satışı çekti. Orada da fatura kesilirse çift fatura olur. Yine de elle hazırlansın mı?")) setSale(s); }}>Fatura hazırla</button></td>
               </tr>
             ))}</tbody>
           </table>
@@ -45,9 +47,9 @@ export default function Invoices() {
             <thead><tr><th>Fatura no</th><th>Tür</th><th>Tarih</th><th>Alıcı</th><th className="num">KDV</th><th className="num">Tutar</th><th>Durum</th></tr></thead>
             <tbody>{d.invoices.map((i: any) => (
               <tr key={i.id} className={`click ${i.status === "cancelled" ? "void" : ""}`} onClick={() => setView(i.id)}>
-                <td className="mono">{i.official_no ?? `Taslak ${i.id}`}</td><td>{KIND[i.kind]}</td><td>{date(i.issued_at ?? i.created_at)}</td><td>{i.buyer_name}</td>
+                <td className="mono">{i.official_no ?? (i.status === "draft" ? `Taslak ${i.id}` : "No bekleniyor")}</td><td>{i.source === "birfatura" ? "BirFatura" : KIND[i.kind]}</td><td>{date(i.issued_at ?? i.created_at)}</td><td>{i.buyer_name}</td>
                 <td className="num">{tl(i.vat_try)}</td><td className="num"><b>{tl(i.total_try)}</b></td>
-                <td>{i.status === "sent" ? <Badge tone="good">Kesildi</Badge> : i.status === "draft" ? <Badge tone="warn">Taslak</Badge> : <Badge>İptal</Badge>}</td>
+                <td>{i.status === "sent" ? (i.sale_status === "cancelled" ? <Badge tone="bad">Kesildi, satış iptal</Badge> : <Badge tone="good">Kesildi</Badge>) : i.status === "draft" ? <Badge tone="warn">Taslak</Badge> : <Badge>İptal</Badge>}</td>
               </tr>
             ))}</tbody>
           </table>
@@ -97,7 +99,7 @@ function InvoiceView({ id, onClose, onChanged }: { id: number; onClose: () => vo
     catch (e) { toast((e as Error).message, "bad"); }
   };
   return (
-    <Modal title={i.official_no ? `${KIND[i.kind]} ${i.official_no}` : `${KIND[i.kind]} taslağı`} onClose={onClose} wide>
+    <Modal title={i.source === "birfatura" ? `BirFatura ${i.official_no ?? "(no bekleniyor)"}` : i.official_no ? `${KIND[i.kind]} ${i.official_no}` : `${KIND[i.kind]} taslağı`} onClose={onClose} wide>
       <div className="stack">
         {i.status === "cancelled" && <div className="alert bad">Bu fatura kaydı iptal edildi.</div>}
         <div className="grid g2">
@@ -122,6 +124,7 @@ function InvoiceView({ id, onClose, onChanged }: { id: number; onClose: () => vo
           </form>
         )}
         <div className="row gap no-print">
+          {i.pdf_url && <a className="btn primary" href={i.pdf_url} target="_blank" rel="noreferrer">Fatura PDF</a>}
           <button onClick={() => window.print()}>Yazdır</button>
           {i.status !== "cancelled" && canEdit && <button className="danger" onClick={() => {
             if (confirm(i.status === "sent" ? "Faturayı GİB'de veya entegratörde de iptal ettiniz mi? Buradaki kayıt iptal edilecek." : "Taslak iptal edilsin mi?")) act("cancel", {}, "Fatura kaydı iptal edildi");

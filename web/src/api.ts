@@ -1,3 +1,5 @@
+import { BASE } from "./base";
+
 export class ApiError extends Error {
   status: number;
   details?: unknown;
@@ -20,7 +22,7 @@ export const auth = {
 };
 
 export async function api<T = any>(path: string, opts: { method?: string; body?: unknown } = {}): Promise<T> {
-  const res = await fetch(`/api${path}`, {
+  const res = await fetch(`${BASE}/api${path}`, {
     method: opts.method ?? (opts.body ? "POST" : "GET"),
     headers: {
       ...(opts.body !== undefined ? { "Content-Type": "application/json" } : {}),
@@ -31,7 +33,7 @@ export async function api<T = any>(path: string, opts: { method?: string; body?:
   const data = await res.json().catch(() => ({}));
   if (res.status === 401 && path !== "/auth/login") {
     auth.set(null);
-    window.location.href = "/giris";
+    window.location.href = `${BASE}/giris`;
   }
   if (!res.ok) throw new ApiError(res.status, data.error ?? "İstek başarısız", data.details);
   return data as T;

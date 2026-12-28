@@ -15,7 +15,7 @@ export function invoiceAmounts(totalTry: number, goldTry: number, vatPercent: nu
   return { gold_try: gold, base_try: margin - vat, vat_try: vat };
 }
 
-function amountsOfSale(db: DB, sid: number, sale: { id: number; total_try: number; has_rate: number }) {
+export function amountsOfSale(db: DB, sid: number, sale: { id: number; total_try: number; has_rate: number }) {
   const items = db.prepare("SELECT weight_mg, milyem, qty FROM sale_items WHERE sale_id=?").all(sale.id) as { weight_mg: number; milyem: number; qty: number }[];
   const gold = items.reduce((a, i) => a + tryOfHas(hasOf(i.weight_mg, i.milyem) * i.qty, sale.has_rate), 0);
   const vatPercent = Number(getSettings(db, sid).vat_rate_percent);
@@ -28,10 +28,11 @@ export async function invoiceRoutes(app: FastifyInstance) {
   app.addHook("preHandler", app.auth);
 
   app.get("/invoices", async (req) => ({
-    invoices: db.prepare("SELECT * FROM invoices WHERE store_id=? ORDER BY id DESC LIMIT 300").all(req.user.sid),
+    invoices: db.prepare("SELECT i.*, s.status AS sale_status FROM invoices i JOIN sales s ON s.id=i.sale_id WHERE i.store_id=? ORDER BY i.id DESC LIMIT 300").all(req.user.sid),
+    birfatura: !!db.prepare("SELECT 1 FROM birfatura WHERE store_id=? AND enabled=1 AND token_hash IS NOT NULL").get(req.user.sid),
     pending: db
       .prepare(
-        `SELECT s.id, s.created_at, s.total_try, s.channel, c.name AS customer_name, c.tc_no, c.vkn, c.address, c.kind,
+        `SELECT s.id, s.created_at, s.total_try, s.channel, s.birfatura_at, c.name AS customer_name, c.tc_no, c.vkn, c.address, c.kind,
            (SELECT group_concat(description, ', ') FROM sale_items WHERE sale_id=s.id) AS items
          FROM sales s LEFT JOIN customers c ON c.id=s.customer_id
          WHERE s.store_id=? AND s.status='completed' AND s.invoice_status='none' ORDER BY s.created_at DESC, s.id DESC LIMIT 300`,

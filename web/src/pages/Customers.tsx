@@ -48,14 +48,14 @@ export default function Customers() {
 }
 
 export function CustomerForm({ initial, onClose, onSaved }: { initial?: any; onClose: () => void; onSaved: (id: number) => void }) {
-  const [f, setF] = useState({ kind: "person", name: "", phone: "", email: "", tc_no: "", vkn: "", address: "", city: "", birth_date: "", marketing_consent: false, ...(initial ?? {}) });
+  const [f, setF] = useState({ kind: "person", name: "", phone: "", email: "", tc_no: "", vkn: "", address: "", city: "", town: "", tax_office: "", birth_date: "", marketing_consent: false, ...(initial ?? {}) });
   const [error, setError] = useState<string | null>(null);
   const set = (k: string) => (e: any) => setF({ ...f, [k]: e.target.type === "checkbox" ? e.target.checked : e.target.value });
   return (
     <Modal title={initial ? "Müşteriyi düzenle" : "Yeni kayıt"} onClose={onClose}>
       <form className="stack" onSubmit={async (e) => {
         e.preventDefault();
-        const body: any = { kind: f.kind, name: f.name, phone: f.phone || null, email: f.email || null, tc_no: f.tc_no || null, vkn: f.vkn || null, address: f.address || null, city: f.city || null, birth_date: f.birth_date || null, marketing_consent: !!f.marketing_consent };
+        const body: any = { kind: f.kind, name: f.name, phone: f.phone || null, email: f.email || null, tc_no: f.tc_no || null, vkn: f.vkn || null, address: f.address || null, city: f.city || null, town: f.town || null, tax_office: f.tax_office || null, birth_date: f.birth_date || null, marketing_consent: !!f.marketing_consent };
         try {
           if (initial) { await api(`/customers/${initial.id}`, { method: "PUT", body }); onSaved(initial.id); }
           else { const r = await api("/customers", { body }); onSaved(r.id); }
@@ -71,9 +71,13 @@ export function CustomerForm({ initial, onClose, onSaved }: { initial?: any; onC
           <Field label="Doğum tarihi"><input type="date" value={f.birth_date ?? ""} onChange={set("birth_date")} /></Field>
           <Field label="T.C. kimlik no"><input value={f.tc_no ?? ""} onChange={set("tc_no")} maxLength={11} /></Field>
           <Field label="VKN"><input value={f.vkn ?? ""} onChange={set("vkn")} maxLength={10} /></Field>
+          <Field label="Vergi dairesi"><input value={f.tax_office ?? ""} onChange={set("tax_office")} /></Field>
         </div>
         <Field label="Adres"><input value={f.address ?? ""} onChange={set("address")} /></Field>
-        <Field label="İl"><input value={f.city ?? ""} onChange={set("city")} /></Field>
+        <div className="grid g2">
+          <Field label="İl"><input value={f.city ?? ""} onChange={set("city")} /></Field>
+          <Field label="İlçe"><input value={f.town ?? ""} onChange={set("town")} /></Field>
+        </div>
         <label className="check"><input type="checkbox" checked={!!f.marketing_consent} onChange={set("marketing_consent")} /> Kampanya mesajı almaya açık rıza verdi (KVKK / İYS)</label>
         <button className="primary">Kaydet</button>
       </form>
