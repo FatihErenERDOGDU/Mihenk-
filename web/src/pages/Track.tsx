@@ -1,3 +1,4 @@
+import { BASE } from "../base";
 import { useEffect, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { date } from "../api";
@@ -11,7 +12,7 @@ export default function Track() {
   const [err, setErr] = useState<string | null>(null);
   useEffect(() => {
     if (!code) return;
-    fetch(`/api/public/jobs/${code}`).then(async (r) => { const j = await r.json(); if (r.ok) { setD(j); setErr(null); } else { setD(null); setErr(j.error); } });
+    fetch(`${BASE}/api/public/jobs/${code}`).then(async (r) => { const j = await r.json(); if (r.ok) { setD(j); setErr(null); } else { setD(null); setErr(j.error); } });
   }, [code]);
   return (
     <div className="login-form" style={{ minHeight: "100vh" }}>

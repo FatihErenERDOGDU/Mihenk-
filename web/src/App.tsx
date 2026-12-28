@@ -1,4 +1,5 @@
 import { createContext, Fragment, useContext, useEffect, useState, type ReactNode } from "react";
+import { BASE } from "./base";
 import { BrowserRouter, Link, Navigate, NavLink, Route, Routes, useLocation, useNavigate } from "react-router-dom";
 import { api, auth, MARKETPLACES, tl0 } from "./api";
 import Login from "./pages/Login";
@@ -50,7 +51,7 @@ function useLiveRates(enabled: boolean) {
   const [live, setLive] = useState(false);
   useEffect(() => {
     if (!enabled || !auth.token) return;
-    const es = new EventSource(`/api/rates/stream?token=${encodeURIComponent(auth.token)}`);
+    const es = new EventSource(`${BASE}/api/rates/stream?token=${encodeURIComponent(auth.token)}`);
     es.onmessage = (e) => {
       setRates(JSON.parse(e.data));
       setLive(true);
@@ -187,10 +188,10 @@ function Shell({ me, children }: { me: Me; children: ReactNode }) {
             {showOther && (
               <>
                 {OTHER.filter(allowed).map((n) => <NavItemLink key={n.to} item={n} />)}
-                <a href={`/vitrin/${me.store.id}`} target="_blank" rel="noreferrer">
+                <a href={`${BASE}/vitrin/${me.store.id}`} target="_blank" rel="noreferrer">
                   <span className="ico">▣</span>Vitrin fiyat ekranı
                 </a>
-                <a href="/takip" target="_blank" rel="noreferrer">
+                <a href={`${BASE}/takip`} target="_blank" rel="noreferrer">
                   <span className="ico">⌕</span>Sipariş takip sayfası
                 </a>
               </>
@@ -262,7 +263,7 @@ function Private() {
 
 export default function App() {
   return (
-    <BrowserRouter>
+    <BrowserRouter basename={BASE || undefined}>
       <Routes>
         <Route path="/giris" element={<Login />} />
         <Route path="/vitrin/:storeId" element={<PriceBoard />} />

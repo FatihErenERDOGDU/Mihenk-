@@ -12,6 +12,8 @@ env.NODE_ENV = env.NODE_ENV || "production";
 env.MIHENK_DB = env.MIHENK_DB || path.join(dataDir, "mihenk.db");
 env.MIHENK_WEB_DIST = env.MIHENK_WEB_DIST || path.join(root, "public");
 env.MIHENK_SANCTIONS_FILE = env.MIHENK_SANCTIONS_FILE || path.join(dataDir, "sanctions.json");
+// Paket hangi alt yol için derlendiyse (örn. /kuyum360); kök dizin için boş
+if (env.MIHENK_BASE_PATH === undefined) env.MIHENK_BASE_PATH = "__MIHENK_BASE__";
 if (env.MIHENK_DEMO === undefined) env.MIHENK_DEMO = "1";
 if (env.MIHENK_RATE_SIMULATE === undefined) env.MIHENK_RATE_SIMULATE = "1";
 

@@ -1,3 +1,4 @@
+import { BASE } from "../base";
 import { useEffect, useState } from "react";
 import { api, dateTime } from "../api";
 import { Badge, ErrorBox, Field, toast, useApi } from "./ui";
@@ -29,7 +30,7 @@ export default function BirFatura() {
       <div className="muted">BirFatura faturasız satışları buradan çeker. Fatura kesilince numarası ve PDF bağlantısı Fatura sayfasına kendiliğinden gelir.</div>
       <ErrorBox error={error} />
       <Field label="Web sitesi adresi" hint={local ? "BirFatura bu adrese ulaşamaz; Mihenk'in https ile açılan kalıcı bir internet adresi olmalı" : "BirFatura'da mağazanın web sitesi alanına yazın"}>
-        <div className="row gap"><input readOnly value={location.origin} /><button type="button" onClick={() => copy(location.origin)}>Kopyala</button></div>
+        <div className="row gap"><input readOnly value={location.origin + BASE} /><button type="button" onClick={() => copy(location.origin + BASE)}>Kopyala</button></div>
       </Field>
       {token ? (
         <div className="alert warn">

@@ -23,6 +23,8 @@ Tek terminalde çalıştırmak için: `npm run build` sonra `npm start` ve http:
 
 `npm run build:hosting` komutu `hosting/paket/` klasörünü hazırlar. İçeriğini zipleyip hostinge yükleyin; adımlar `hosting/KURULUM.txt` dosyasında.
 
+Alt yolda yayın için (örn. `https://ornek.com/kuyum360`): `MIHENK_BASE=/kuyum360 MIHENK_PUBLIC_URL=https://ornek.com/kuyum360 npm run build:hosting`. Arayüz, API ve BirFatura adresi bu yola göre derlenir; kurulum notu da bu adrese göre yazılır.
+
 ## Ücretsiz tanıtım sunucusu (Koyeb)
 
 Kredi kartı istemeden, Frankfurt'ta tek tıkla kurulum:
