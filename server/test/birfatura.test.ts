@@ -10,7 +10,7 @@ let app: FastifyInstance;
 let db: DB;
 let owner: string;
 let token: string;
-const CONFIG = { enabled: true, include_marketplaces: false, start_date: "2000-01-01", city: "İstanbul", town: "Fatih", phone: "02120000000" };
+const CONFIG = { enabled: true, include_marketplaces: false, require_approval: false, start_date: "2000-01-01", city: "İstanbul", town: "Fatih", phone: "02120000000" };
 const RANGE = { orderStatusId: 1, startDateTime: "01.01.2000 00:00:00", endDateTime: "31.12.2099 23:59:59" };
 
 async function call(method: string, url: string, payload?: unknown, auth = owner) {

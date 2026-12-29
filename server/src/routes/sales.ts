@@ -2,11 +2,19 @@ import type { FastifyInstance, FastifyRequest } from "fastify";
 import { z } from "zod";
 import { requireRole } from "../app.js";
 import { audit, type DB } from "../db.js";
-import { checkCompliance, getRate, getSettings, hasOf, HttpError, mgOfTry, priceProduct, tryOfHas } from "../domain.js";
+import { checkCompliance, getRate, getSettings, hasOf, HttpError, mgOfTry, priceProduct, requireModule, tryOfHas } from "../domain.js";
 
 const itemSchema = z.union([
   z.object({ product_id: z.number().int(), price_try: z.number().int().positive().optional() }),
   z.object({ rate_code: z.string(), qty: z.number().int().positive().default(1), price_try: z.number().int().positive().optional() }),
+  // Barkodsuz satış: cins, milyem ve gramdan fiyatlanır, stoktan ürün düşmez
+  z.object({
+    description: z.string().trim().min(2, "Ürün cinsini yazın"),
+    milyem: z.number().int().min(1).max(1000),
+    weight_mg: z.number().int().positive("Gram girin"),
+    labor_milyem: z.number().int().min(0).max(1000).default(0),
+    price_try: z.number().int().positive().optional(),
+  }),
 ]);
 
 const paymentSchema = z.object({
@@ -71,6 +79,20 @@ export function quoteSale(db: DB, req: FastifyRequest, input: SaleInput) {
         has_mg: pr.has_mg,
         cost_has_mg: p.cost_has_mg || hasOf(p.weight_mg, p.milyem),
         price_try: it.price_try ?? pr.price_try,
+      });
+    } else if ("description" in it) {
+      const price = priceProduct(db, sid, { pricing: "gram", rate_code: null, milyem: it.milyem, weight_mg: it.weight_mg, labor_milyem: it.labor_milyem });
+      lines.push({
+        product_id: null,
+        rate_code: null,
+        description: it.description,
+        qty: 1,
+        milyem: it.milyem,
+        weight_mg: it.weight_mg,
+        labor_milyem: it.labor_milyem,
+        has_mg: price.has_mg,
+        cost_has_mg: hasOf(it.weight_mg, it.milyem),
+        price_try: it.price_try ?? price.price_try,
       });
     } else {
       const r = getRate(db, sid, it.rate_code);
@@ -150,13 +172,15 @@ export function quoteSale(db: DB, req: FastifyRequest, input: SaleInput) {
 
 /** Fiyatlanmış satışı kaydeder: kalemler, ödemeler, stok ve cari birlikte işlenir. */
 export function insertSale(db: DB, req: FastifyRequest, input: SaleInput, q: ReturnType<typeof quoteSale>, channel = "store"): number {
+  // Havale ve veresiyede para sonradan gelir; fatura için ödeme ayrıca onaylanır
+  const received = channel !== "store" || !q.payments.some((p) => (p.method === "transfer" || p.method === "account") && p.amount_try > 0);
   return db.transaction(() => {
     const r = db
       .prepare(
-        `INSERT INTO sales (store_id,branch_id,user_id,customer_id,subtotal_try,discount_try,total_try,total_has_mg,cost_has_mg,has_rate,note,channel)
-         VALUES (?,?,?,?,?,?,?,?,?,?,?,?)`,
+        `INSERT INTO sales (store_id,branch_id,user_id,customer_id,subtotal_try,discount_try,total_try,total_has_mg,cost_has_mg,has_rate,note,channel,paid_at)
+         VALUES (?,?,?,?,?,?,?,?,?,?,?,?,CASE WHEN ? THEN datetime('now','localtime') END)`,
       )
-      .run(req.user.sid, req.user.bid, req.user.uid, q.customer?.id ?? null, q.subtotal_try, q.discount_try, q.total_try, q.total_has_mg, q.cost_has_mg, q.has_rate, input.note ?? null, channel);
+      .run(req.user.sid, req.user.bid, req.user.uid, q.customer?.id ?? null, q.subtotal_try, q.discount_try, q.total_try, q.total_has_mg, q.cost_has_mg, q.has_rate, input.note ?? null, channel, Number(received));
     const id = Number(r.lastInsertRowid);
     const ins = db.prepare(
       `INSERT INTO sale_items (sale_id,product_id,rate_code,description,qty,milyem,weight_mg,labor_milyem,has_mg,cost_has_mg,price_try)
@@ -193,6 +217,8 @@ export function insertSale(db: DB, req: FastifyRequest, input: SaleInput, q: Ret
 
 /** Satışın TL maliyeti: satış anındaki has kuruyla */
 export const COST_TRY = "CAST(ROUND(s.cost_has_mg * s.has_rate / 1000.0) AS INTEGER)";
+/** Kârdan düşen pazaryeri kesintileri. Stopaj vergiden mahsup edildiği için burada yok, yalnızca hakedişten düşer. */
+export const FEES = "COALESCE(m.commission_try + m.shipping_try + m.service_try + m.collection_try, 0)";
 
 export async function saleRoutes(app: FastifyInstance) {
   const db = app.db;
@@ -201,6 +227,7 @@ export async function saleRoutes(app: FastifyInstance) {
   app.post("/sales/quote", async (req) => quoteSale(db, req, saleSchema.parse(req.body)));
 
   app.post("/sales", async (req) => {
+    requireModule(db, req.user.sid, "retail");
     const input = saleSchema.parse(req.body);
     const q = quoteSale(db, req, input);
     const blocks = q.issues.filter((i) => i.level === "block");
@@ -214,19 +241,19 @@ export async function saleRoutes(app: FastifyInstance) {
   });
 
   app.get("/sales", async (req) => {
-    const { period = "today", limit = "100", channel = "" } = req.query as { period?: string; limit?: string; channel?: string };
+    const { period = "today", limit = "100", channel = "", from, to } = req.query as { period?: string; limit?: string; channel?: string; from?: string; to?: string };
     const since = period === "today" ? "date('now','localtime')" : period === "week" ? "date('now','-7 day')" : period === "month" ? "date('now','-30 day')" : "'1970-01-01'";
     return db
       .prepare(
         `SELECT s.*, c.name AS customer_name, u.name AS user_name, m.order_no,
            ${COST_TRY} AS cost_try,
-           s.total_try - ${COST_TRY} - COALESCE(m.commission_try + m.shipping_try, 0) AS profit_try,
+           s.total_try - ${COST_TRY} - ${FEES} AS profit_try,
            (SELECT group_concat(description, ', ') FROM sale_items WHERE sale_id=s.id) AS items,
            (SELECT group_concat(method, ',') FROM sale_payments WHERE sale_id=s.id) AS methods
          FROM sales s LEFT JOIN customers c ON c.id=s.customer_id LEFT JOIN users u ON u.id=s.user_id LEFT JOIN marketplace_orders m ON m.sale_id=s.id
-         WHERE s.store_id=? AND (?='' OR s.channel=?) AND s.created_at >= ${since} ORDER BY s.created_at DESC, s.id DESC LIMIT ?`,
+         WHERE s.store_id=? AND (?='' OR s.channel=?) AND ${from && to ? "date(s.created_at) BETWEEN ? AND ?" : `s.created_at >= ${since}`} ORDER BY s.created_at DESC, s.id DESC LIMIT ?`,
       )
-      .all(req.user.sid, channel, channel, Math.min(500, Number(limit)));
+      .all(req.user.sid, channel, channel, ...(from && to ? [from, to] : []), Math.min(500, Number(limit)));
   });
 
   app.get("/sales/:id", async (req) => {
@@ -242,6 +269,16 @@ export async function saleRoutes(app: FastifyInstance) {
       order: db.prepare("SELECT * FROM marketplace_orders WHERE sale_id=?").get(id) ?? null,
       store: db.prepare("SELECT name, vkn FROM stores WHERE id=?").get(req.user.sid),
     };
+  });
+
+  /** Havale ya da veresiye ödemesinin geldiğini onaylar; fatura bundan sonra kesilebilir */
+  app.post("/sales/:id/confirm-payment", async (req) => {
+    requireRole(req, "owner", "manager");
+    const id = Number((req.params as { id: string }).id);
+    const r = db.prepare("UPDATE sales SET paid_at=datetime('now','localtime') WHERE id=? AND store_id=? AND status='completed' AND paid_at IS NULL").run(id, req.user.sid);
+    if (!r.changes) throw new HttpError(409, "Ödeme bekleyen satış bulunamadı.");
+    audit(db, req.user.sid, req.user.uid, "sale.payment_confirmed", "sale", id);
+    return { ok: true };
   });
 
   app.post("/sales/:id/cancel", async (req) => {

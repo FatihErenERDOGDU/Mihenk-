@@ -3,7 +3,7 @@ import type { FastifyInstance, FastifyRequest } from "fastify";
 import { z, ZodError } from "zod";
 import { requireRole } from "../app.js";
 import { audit, type DB } from "../db.js";
-import { HttpError } from "../domain.js";
+import { getSettings, HttpError } from "../domain.js";
 import { amountsOfSale } from "./invoices.js";
 
 /**
@@ -18,6 +18,7 @@ interface Config {
   enabled: number;
   start_date: string;
   include_marketplaces: number;
+  require_approval: number;
   city: string | null;
   town: string | null;
   phone: string | null;
@@ -191,9 +192,11 @@ export function toOrder(db: DB, cfg: Config, s: SaleRow) {
   };
 }
 
-const PENDING = `s.store_id=@sid AND s.status='completed' AND s.invoice_status='none' AND s.total_try>0
-  AND s.created_at>=@start AND (@marketplaces=1 OR s.channel='store')`;
-const scope = (c: Config) => ({ sid: c.store_id, start: c.start_date, marketplaces: c.include_marketplaces });
+const APPROVED_DRAFT = "SELECT * FROM invoices i WHERE i.sale_id=s.id AND i.status='draft' AND i.approved_at IS NOT NULL";
+// Pazaryeri satışları beklemeden gider. Mağaza satışı, onay isteniyorsa ancak taslağı onaylanınca gider.
+const PENDING = `s.store_id=@sid AND s.status='completed' AND s.total_try>0 AND s.created_at>=@start AND (@marketplaces=1 OR s.channel='store')
+  AND ((s.invoice_status='none' AND (@approval=0 OR s.channel<>'store')) OR (s.invoice_status='draft' AND EXISTS (${APPROVED_DRAFT})))`;
+const scope = (c: Config) => ({ sid: c.store_id, start: c.start_date, marketplaces: c.include_marketplaces, approval: c.require_approval });
 
 const dateField = z.string().transform((v, ctx) => {
   const d = parseDate(v);
@@ -231,7 +234,7 @@ export async function birfaturaRoutes(app: FastifyInstance) {
     const token = req.headers.token;
     const cfg = typeof token === "string" && token.trim() ? (db.prepare("SELECT * FROM birfatura WHERE token_hash=?").get(hashToken(token)) as Config | undefined) : undefined;
     if (!cfg) throw new HttpError(401, "Token geçersiz.");
-    if (!cfg.enabled) throw new HttpError(403, "BirFatura bağlantısı Mihenk ayarlarında kapalı.");
+    if (!cfg.enabled || getSettings(db, cfg.store_id).module_invoice !== "1") throw new HttpError(403, "BirFatura bağlantısı Mihenk ayarlarında kapalı.");
     return cfg;
   };
   const logCall = (cfg: Config, text: string) => db.prepare("UPDATE birfatura SET last_call_at=datetime('now','localtime'), last_call=? WHERE store_id=?").run(text, cfg.store_id);
@@ -268,7 +271,14 @@ export async function birfaturaRoutes(app: FastifyInstance) {
              ORDER BY s.created_at, s.id`,
           )
           .all({ ...scope(cfg), from: b.startDateTime, to: b.endDateTime, shipped: b.orderStatusId === STATUS.shipped ? 1 : 0 }) as SaleRow[]);
-    const orders = sales.map((s) => toOrder(db, cfg, s));
+    // Onaylanan taslaktaki alıcı bilgisi müşteri kaydının önüne geçer
+    const draftOf = db.prepare("SELECT buyer_name, buyer_tax_no, buyer_address FROM invoices WHERE sale_id=? AND status='draft' AND approved_at IS NOT NULL");
+    const orders = sales.map((s) => {
+      const d = draftOf.get(s.id) as { buyer_name: string; buyer_tax_no: string | null; buyer_address: string | null } | undefined;
+      if (!d) return toOrder(db, cfg, s);
+      const tax = d.buyer_tax_no;
+      return toOrder(db, cfg, { ...s, name: d.buyer_name, vkn: tax?.length === 10 ? tax : null, tc_no: tax?.length === 11 ? tax : null, address: d.buyer_address ?? s.address });
+    });
     db.transaction(() => {
       const mark = db.prepare("UPDATE sales SET birfatura_at=datetime('now','localtime') WHERE id=? AND birfatura_at IS NULL");
       for (const s of sales) mark.run(s.id);
@@ -362,13 +372,13 @@ export async function birfaturaSettingsRoutes(app: FastifyInstance) {
   app.put("/birfatura", async (req) => {
     const text = z.string().trim().max(100).nullable();
     const b = z
-      .object({ enabled: z.boolean(), include_marketplaces: z.boolean(), start_date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Tarih geçersiz"), city: text, town: text, phone: text })
+      .object({ enabled: z.boolean(), include_marketplaces: z.boolean(), require_approval: z.boolean().default(true), start_date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Tarih geçersiz"), city: text, town: text, phone: text })
       .parse(req.body);
     const c = load(req.user.sid);
     if (b.enabled && !c.token_hash) throw new HttpError(400, "Önce API şifresi oluşturun.");
     if (b.enabled && !(b.city && b.town && b.phone)) throw new HttpError(400, "Mağazanın ili, ilçesi ve telefonu gerekli; müşteri bilgisi eksik satışlarda bunlar gönderilir.");
-    db.prepare("UPDATE birfatura SET enabled=?, include_marketplaces=?, start_date=?, city=?, town=?, phone=? WHERE store_id=?").run(
-      Number(b.enabled), Number(b.include_marketplaces), b.start_date, b.city || null, b.town || null, b.phone || null, req.user.sid,
+    db.prepare("UPDATE birfatura SET enabled=?, include_marketplaces=?, require_approval=?, start_date=?, city=?, town=?, phone=? WHERE store_id=?").run(
+      Number(b.enabled), Number(b.include_marketplaces), Number(b.require_approval), b.start_date, b.city || null, b.town || null, b.phone || null, req.user.sid,
     );
     audit(db, req.user.sid, req.user.uid, "birfatura.update", undefined, undefined, b);
     return view(req.user.sid);

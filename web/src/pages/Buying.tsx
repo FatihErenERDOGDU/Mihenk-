@@ -1,6 +1,7 @@
 import { useState } from "react";
-import { api, date, has, tl, today, toKurus, toMg } from "../api";
+import { api, date, has, tl, today, toKurus } from "../api";
 import { useSession } from "../App";
+import { KaratFields, karatOf, LaborCard, type Weight, WeightFields, weightMg } from "../components/Gold";
 import { Badge, Empty, ErrorBox, Field, Modal, PageHeader, Segmented, toast, useApi } from "../components/ui";
 import Vouchers from "./Vouchers";
 
@@ -17,6 +18,7 @@ export default function Buying() {
         <Segmented<Tab> value={tab} onChange={setTab} options={[["person", "Bireyden"], ["supplier", "Toptancıdan"]]} />
         {(tab === "person" || me.user.role !== "cashier") && <button className="gold" onClick={() => setAdding(true)}>{tab === "person" ? "+ Yeni gider pusulası" : "+ Yeni alış"}</button>}
       </>} />
+      <LaborCard />
       {tab === "person" ? <Vouchers adding={adding} setAdding={setAdding} /> : <Purchases adding={adding} setAdding={setAdding} />}
     </>
   );
@@ -57,17 +59,26 @@ function Purchases({ adding, setAdding }: { adding: boolean; setAdding: (v: bool
   );
 }
 
-const EMPTY = { name: "", category_id: "", milyem: "916", weight: "", cost: "20", labor: "50", count: "1" };
+interface Item { name: string; category_id: string; milyem: number; w: Weight; cost: string; labor: string | null; count: string }
+const EMPTY: Item = { name: "", category_id: "", milyem: 916, w: { g: "", cm: "0" }, cost: "20", labor: null, count: "1" };
 
 function PurchaseForm({ onClose, onSaved }: { onClose: () => void; onSaved: () => void }) {
   const { data: suppliers } = useApi<any[]>("/customers?kind=supplier&active=1");
   const { data: categories } = useApi<any[]>("/categories");
   const [f, setF] = useState({ supplier_id: "", doc_no: "", purchase_date: today(), payment: "account", total: "" });
-  const [items, setItems] = useState([EMPTY]);
+  const [items, setItems] = useState<Item[]>([EMPTY]);
   const [error, setError] = useState<string | null>(null);
   const set = (k: string) => (e: any) => setF({ ...f, [k]: e.target.value });
-  const setItem = (i: number, k: string) => (e: any) => setItems(items.map((x, j) => (j === i ? { ...x, [k]: e.target.value } : x)));
-  const totalHas = items.reduce((a, i) => a + Math.round((toMg(i.weight || "0") * (Number(i.milyem) + Number(i.cost || 0))) / 1000) * Number(i.count || 1), 0);
+  const { me } = useSession();
+  const edit = (i: number, patch: Partial<Item>) => setItems(items.map((x, j) => (j === i ? { ...x, ...patch } : x)));
+  const setItem = (i: number, k: keyof Item) => (e: any) => edit(i, { [k]: e.target.value });
+  const laborOf = (i: Item) => (i.labor === null ? me.labor[karatOf(i.milyem)] : Number(i.labor) || 0);
+  // Alt kategorinin milyemi ve işçiliği kaleme gelir
+  const pickCategory = (i: number, id: string) => {
+    const c = categories?.find((x) => String(x.id) === id);
+    edit(i, { category_id: id, ...(c?.milyem ? { milyem: c.milyem } : {}), ...(c?.labor_milyem != null ? { labor: String(c.labor_milyem) } : {}) });
+  };
+  const totalHas = items.reduce((a, i) => a + Math.round((weightMg(i.w) * (i.milyem + Number(i.cost || 0))) / 1000) * Number(i.count || 1), 0);
   return (
     <Modal title="Toptancıdan alış" onClose={onClose} wide>
       <form className="stack" onSubmit={async (e) => {
@@ -75,7 +86,7 @@ function PurchaseForm({ onClose, onSaved }: { onClose: () => void; onSaved: () =
         try {
           const r = await api("/purchases", { body: {
             supplier_id: Number(f.supplier_id), doc_no: f.doc_no || null, purchase_date: f.purchase_date, payment: f.payment, total_try: f.payment === "account" ? 0 : toKurus(f.total || "0"),
-            items: items.map((i) => ({ name: i.name, category_id: i.category_id ? Number(i.category_id) : null, milyem: Number(i.milyem), weight_mg: toMg(i.weight), cost_labor_milyem: Number(i.cost || 0), labor_milyem: Number(i.labor || 0), count: Number(i.count || 1) })) } });
+            items: items.map((i) => ({ name: i.name, category_id: i.category_id ? Number(i.category_id) : null, milyem: i.milyem, weight_mg: weightMg(i.w), cost_labor_milyem: Number(i.cost || 0), labor_milyem: laborOf(i), count: Number(i.count || 1) })) } });
           toast(`${r.count} ürün stoğa eklendi`); onSaved();
         } catch (err) { setError((err as Error).message); }
       }}>
@@ -88,15 +99,16 @@ function PurchaseForm({ onClose, onSaved }: { onClose: () => void; onSaved: () =
           <Field label="Ödeme"><select value={f.payment} onChange={set("payment")}><option value="account">Has cariye yaz (borç)</option><option value="transfer">Havale/EFT</option><option value="cash">Nakit (kasadan)</option></select></Field>
         </div>
         {items.map((it, i) => (
-          <div className="grid" style={{ gridTemplateColumns: "2.2fr 1.3fr 1fr 0.9fr 0.9fr 0.9fr 0.7fr auto", alignItems: "end", gap: 8 }} key={i}>
+          <div className="gold-item" key={i}>
+          <div className="grid" style={{ gridTemplateColumns: "2fr 1.6fr 0.9fr 0.9fr 0.7fr auto", alignItems: "end", gap: 8 }}>
             <Field label="Ürün"><input value={it.name} onChange={setItem(i, "name")} required minLength={2} /></Field>
-            <Field label="Kategori"><select value={it.category_id} onChange={setItem(i, "category_id")}><option value="">Seçin</option>{categories?.filter((c) => c.active).map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select></Field>
-            <Field label="Ayar"><select value={it.milyem} onChange={setItem(i, "milyem")}><option value="995">24</option><option value="916">22</option><option value="750">18</option><option value="585">14</option><option value="333">8</option></select></Field>
-            <Field label="Gram"><input value={it.weight} onChange={setItem(i, "weight")} required inputMode="decimal" /></Field>
+            <Field label="Kategori"><select value={it.category_id} onChange={(e) => pickCategory(i, e.target.value)}><option value="">Seçin</option>{categories?.filter((c) => c.active).map((c) => <option key={c.id} value={c.id}>{c.path}</option>)}</select></Field>
             <Field label="Alış işç. ‰"><input value={it.cost} onChange={setItem(i, "cost")} inputMode="numeric" /></Field>
-            <Field label="Satış işç. ‰"><input value={it.labor} onChange={setItem(i, "labor")} inputMode="numeric" /></Field>
+            <Field label="Satış işç. ‰"><input value={it.labor ?? String(laborOf(it))} onChange={setItem(i, "labor")} inputMode="numeric" /></Field>
             <Field label="Adet"><input type="number" min="1" max="100" value={it.count} onChange={setItem(i, "count")} /></Field>
             <button type="button" className="icon-btn" aria-label="Kalemi sil" onClick={() => setItems(items.filter((_, j) => j !== i))} disabled={items.length === 1}>✕</button>
+          </div>
+          <div className="grid g4" style={{ gap: 8 }}><KaratFields milyem={it.milyem} onChange={(milyem) => edit(i, { milyem })} /><WeightFields value={it.w} onChange={(w) => edit(i, { w })} /></div>
           </div>
         ))}
         <div className="row gap" style={{ alignItems: "flex-end" }}>

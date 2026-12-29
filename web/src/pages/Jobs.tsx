@@ -15,7 +15,7 @@ export default function Jobs() {
   };
   return (
     <>
-      <PageHeader title="Tamir & Sipariş" subtitle="Müşteri ürünleri, atölye ve teslim takibi" actions={<>
+      <PageHeader title="Altın Tamiri" subtitle="Müşteri ürünleri, atölye ve teslim takibi" actions={<>
         <Segmented value={status} onChange={setStatus} options={[["open", "Açık"], ["ready", "Hazır"], ["delivered", "Teslim edilen"], ["", "Tümü"]]} />
         <button className="primary" onClick={() => setAdding(true)}>+ Yeni kayıt</button>
       </>} />

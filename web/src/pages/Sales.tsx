@@ -2,16 +2,15 @@ import { useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { api, CHANNEL_LABEL, dateTime, gr, has, METHOD_LABEL, tl } from "../api";
 import { useSession } from "../App";
-import { Badge, Empty, PageHeader, Segmented, toast, useApi } from "../components/ui";
-
-type Period = "today" | "week" | "month" | "all";
+import { Badge, ChannelTabs, Empty, lastDays, PageHeader, RangePicker, Stat, toast, useApi } from "../components/ui";
 
 export default function Sales() {
-  const [period, setPeriod] = useState<Period>("week");
+  const [range, setRange] = useState(() => lastDays(7));
   const [channel, setChannel] = useState("");
   const { me } = useSession();
   const seesCost = me.user.role !== "cashier";
-  const { data } = useApi<any[]>(`/sales?period=${period}&channel=${channel}&limit=500`);
+  const { data } = useApi<any[]>(`/sales?from=${range.from}&to=${range.to}&channel=${channel}&limit=500`);
+  const { data: sum } = useApi(seesCost ? `/reports/profit?from=${range.from}&to=${range.to}&channel=${channel}` : null);
   const nav = useNavigate();
   const total = (data ?? []).filter((s) => s.status === "completed").reduce((a, s) => a + s.total_try, 0);
   return (
@@ -21,12 +20,20 @@ export default function Sales() {
         subtitle={data ? `${data.length} kayıt · ${tl(total)}` : ""}
         actions={
           <>
-            <select value={channel} onChange={(e) => setChannel(e.target.value)} style={{ width: 160 }} aria-label="Kanal"><option value="">Tüm kanallar</option>{Object.entries(CHANNEL_LABEL).map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select>
-            <Segmented<Period> value={period} onChange={setPeriod} options={[["today", "Bugün"], ["week", "7 gün"], ["month", "30 gün"], ["all", "Tümü"]]} />
-            <Link to="/satis" className="btn gold">+ Yeni satış</Link>
+            {me.modules.retail && <Link to="/satis" className="btn gold">+ Yeni satış</Link>}
           </>
         }
       />
+      <ChannelTabs value={channel} onChange={setChannel} />
+      <div style={{ marginBottom: 14 }}><RangePicker value={range} onChange={setRange} /></div>
+      {sum && (
+        <div className="grid g4" style={{ marginBottom: 14 }}>
+          <Stat label="Satış" value={tl(sum.revenue)} hint={`${sum.count} satış`} />
+          <Stat label="Maliyet" value={tl(sum.cost)} />
+          <Stat label="Pazaryeri kesintileri" value={tl(sum.fees)} />
+          <Stat label="Brüt kâr" value={tl(sum.gross)} tone={sum.gross < 0 ? "bad" : "good"} hint={sum.revenue ? `marj %${((sum.gross / sum.revenue) * 100).toLocaleString("tr-TR", { maximumFractionDigits: 1 })}` : undefined} />
+        </div>
+      )}
       <div className="card flush">
         {data?.length === 0 && <Empty>Bu dönemde satış yok.</Empty>}
         {!!data?.length && (
@@ -45,7 +52,7 @@ export default function Sales() {
                   <td>{s.channel !== "store" ? "Hakediş" : (s.methods ?? "").split(",").map((m: string) => METHOD_LABEL[m]).join(", ")}</td>
                   <td className="num"><b>{tl(s.total_try)}</b><div className="muted">{has(s.total_has_mg)}</div></td>
                   {seesCost && <><td className="num" style={{ color: "var(--warn)" }}>{tl(s.cost_try)}</td><td className="num" style={{ color: s.profit_try < 0 ? "var(--bad)" : "var(--good)" }}><b>{tl(s.profit_try)}</b></td></>}
-                  <td>{s.status === "cancelled" ? <Badge tone="bad">İptal</Badge> : <Badge tone="good">Tamam</Badge>}</td>
+                  <td>{s.status === "cancelled" ? <Badge tone="bad">İptal</Badge> : s.paid_at ? <Badge tone="good">Tamam</Badge> : <Badge tone="warn">Ödeme bekliyor</Badge>}</td>
                 </tr>
               ))}
             </tbody>
@@ -69,7 +76,11 @@ export function Receipt() {
         subtitle={dateTime(sale.created_at)}
         actions={
           <>
-            <Link to="/satis" className="btn no-print">Yeni satış</Link>
+            {me.modules.retail && <Link to="/satis" className="btn no-print">Yeni satış</Link>}
+            {sale.status === "completed" && !sale.paid_at && me.user.role !== "cashier" && <button className="no-print primary" onClick={async () => {
+              try { await api(`/sales/${sale.id}/confirm-payment`, { body: {} }); toast("Ödeme onaylandı"); reload(); }
+              catch (e) { toast((e as Error).message, "bad"); }
+            }}>Ödeme geldi</button>}
             <button className="no-print" onClick={() => window.print()}>Fiş yazdır</button>
             {sale.status === "completed" && me.user.role !== "cashier" && (
               <button

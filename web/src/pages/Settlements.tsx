@@ -34,6 +34,7 @@ export default function Settlements() {
             <Stat label="Vadesi geçen" value={tl(d.summary.overdue)} tone={d.summary.overdue ? "bad" : undefined} />
             <Stat label="Ödenen" value={tl(d.summary.paid)} tone="good" />
           </div>
+          {me.user.role !== "cashier" && <PayoutPlan />}
           <div className="card flush">
             <div className="card-head"><h3>Ödeme takvimi</h3><span className="muted">tahmini tutarlar</span></div>
             {days.length === 0 ? <Empty>Önümüzdeki günlere düşen hakediş yok. Teslim tarihi girilen siparişler burada görünür.</Empty> : (
@@ -69,7 +70,7 @@ export default function Settlements() {
                         <td className="mono"><Link to={`/satislar/${o.sale_id}`}>{o.order_no}</Link></td>
                         <td>{o.items}</td>
                         <td className="num">{tl(o.total_try)}</td>
-                        <td className="num">{tl(o.commission_try + o.shipping_try)}</td>
+                        <td className="num">{tl(o.deduction_try)}</td>
                         <td className="num"><b>{tl(o.net_try)}</b></td>
                         <td>{o.delivered_at ? date(o.delivered_at) : <span className="muted">{ORDER_STATUS[o.status]}</span>}</td>
                         <td>{date(o.due_date)}</td>
@@ -89,5 +90,40 @@ export default function Settlements() {
       )}
       {delivering && <DeliveryForm order={delivering} onClose={() => setDelivering(null)} onSaved={() => { setDelivering(null); reload(); }} />}
     </>
+  );
+}
+
+/** Her pazaryerinin ödeme vadesi bir kez buradan ayarlanır; ödeme günü teslim tarihinden hesaplanır */
+function PayoutPlan() {
+  const { data, reload } = useApi<any[]>("/marketplaces");
+  const [edits, setEdits] = useState<Record<string, { days: string; business: boolean }>>({});
+  if (!data) return null;
+  return (
+    <div className="card flush">
+      <div className="card-head"><h3>Ödeme planı</h3><span className="muted">sipariş teslim edildikten sonra</span></div>
+      <table><tbody>
+        {data.map((a) => {
+          const e = edits[a.code] ?? { days: String(a.payout_days), business: !!a.payout_business };
+          const change = (p: Partial<typeof e>) => setEdits({ ...edits, [a.code]: { ...e, ...p } });
+          return (
+            <tr key={a.code}>
+              <td style={{ width: 160 }}><b>{MARKETPLACES[a.code]}</b></td>
+              <td><div className="row gap">
+                <input type="number" min="0" max="120" value={e.days} onChange={(x) => change({ days: x.target.value })} style={{ width: 90 }} aria-label={`${MARKETPLACES[a.code]} vadesi`} />
+                <select value={e.business ? "1" : "0"} onChange={(x) => change({ business: x.target.value === "1" })} style={{ width: 140 }} aria-label={`${MARKETPLACES[a.code]} gün türü`}><option value="1">iş günü</option><option value="0">takvim günü</option></select>
+                <span className="muted">sonra ödenir</span>
+              </div></td>
+              <td className="right">{edits[a.code] && <button className="small primary" onClick={async () => {
+                try {
+                  await api(`/marketplaces/${a.code}`, { method: "PUT", body: { payout_days: Number(e.days || 0), payout_business: e.business } });
+                  const n = { ...edits }; delete n[a.code]; setEdits(n); toast("Ödeme planı kaydedildi"); reload();
+                } catch (err) { toast((err as Error).message, "bad"); }
+              }}>Kaydet</button>}</td>
+            </tr>
+          );
+        })}
+      </tbody></table>
+      <div className="muted" style={{ padding: 14, fontSize: 12 }}>İş günü hesabında hafta sonu ve sabit resmî tatiller atlanır, dinî bayramlar atlanmaz. Değişiklik, bundan sonra teslim edilen siparişlere uygulanır.</div>
+    </div>
   );
 }

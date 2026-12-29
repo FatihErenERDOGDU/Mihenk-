@@ -54,7 +54,7 @@ export async function customerRoutes(app: FastifyInstance) {
   app.addHook("preHandler", app.auth);
 
   app.get("/customers", async (req) => {
-    const { q, kind, active } = req.query as { q?: string; kind?: string; active?: string };
+    const { q, kind, active, channel } = req.query as { q?: string; kind?: string; active?: string; channel?: string };
     const where = ["c.store_id=?"];
     const args: unknown[] = [req.user.sid];
     if (q) {
@@ -65,6 +65,10 @@ export async function customerRoutes(app: FastifyInstance) {
       where.push("c.active=?");
       args.push(Number(active));
     }
+    if (channel) {
+      where.push("(c.channel=? OR EXISTS (SELECT 1 FROM sales s WHERE s.customer_id=c.id AND s.channel=? AND s.status='completed'))");
+      args.push(channel, channel);
+    }
     if (kind) {
       where.push("c.kind=?");
       args.push(kind);
@@ -73,7 +77,8 @@ export async function customerRoutes(app: FastifyInstance) {
       .prepare(
         `SELECT c.*, printf('MUS-%05d', c.id) AS code,
           (SELECT COALESCE(SUM(amount),0) FROM ledger l WHERE l.customer_id=c.id AND currency='TRY') AS bal_try,
-          (SELECT COALESCE(SUM(amount),0) FROM ledger l WHERE l.customer_id=c.id AND currency='HAS') AS bal_has
+          (SELECT COALESCE(SUM(amount),0) FROM ledger l WHERE l.customer_id=c.id AND currency='HAS') AS bal_has,
+          (SELECT COUNT(*) FROM sales s WHERE s.customer_id=c.id AND s.status='completed') AS sale_count
          FROM customers c WHERE ${where.join(" AND ")} ORDER BY c.name LIMIT 300`,
       )
       .all(...args);

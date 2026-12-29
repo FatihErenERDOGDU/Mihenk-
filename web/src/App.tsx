@@ -1,4 +1,4 @@
-import { createContext, Fragment, useContext, useEffect, useState, type ReactNode } from "react";
+import { createContext, Fragment, useCallback, useContext, useEffect, useState, type ReactNode } from "react";
 import { BASE } from "./base";
 import { BrowserRouter, Link, Navigate, NavLink, Route, Routes, useLocation, useNavigate } from "react-router-dom";
 import { api, auth, MARKETPLACES, tl0 } from "./api";
@@ -19,6 +19,7 @@ import Jobs from "./pages/Jobs";
 import Savings from "./pages/Savings";
 import Rates from "./pages/Rates";
 import Settings from "./pages/Settings";
+import Integrations from "./pages/Integrations";
 import Categories from "./pages/Categories";
 import ProfitLoss from "./pages/ProfitLoss";
 import Users from "./pages/Users";
@@ -29,6 +30,9 @@ export interface Me {
   user: { uid: number; sid: number; bid: number; role: "owner" | "manager" | "cashier"; name: string };
   store: { id: number; name: string };
   branch: { id: number; name: string };
+  modules: { retail: boolean; marketplace: boolean; invoice: boolean };
+  /** Ayara göre sabit işçilik (milyem) */
+  labor: Record<string, number>;
 }
 export interface Rate {
   code: string;
@@ -43,7 +47,7 @@ export interface Rate {
   updated_at: string;
 }
 
-const Ctx = createContext<{ me: Me; rates: Rate[]; setRates: (r: Rate[]) => void } | null>(null);
+const Ctx = createContext<{ me: Me; rates: Rate[]; setRates: (r: Rate[]) => void; reloadMe: () => Promise<void> } | null>(null);
 export const useSession = () => useContext(Ctx)!;
 
 function useLiveRates(enabled: boolean) {
@@ -89,11 +93,12 @@ interface NavItem {
   ico: string;
   label: string;
   roles?: Me["user"]["role"][];
+  module?: keyof Me["modules"];
   /** Bu menüye ait olup adresi farklı başlayan sayfalar */
   also?: string[];
 }
 
-const NAV: { title: string; items: NavItem[] }[] = [
+const NAV: { title: string; module?: keyof Me["modules"]; items: NavItem[] }[] = [
   {
     title: "Mağaza",
     items: [
@@ -113,6 +118,7 @@ const NAV: { title: string; items: NavItem[] }[] = [
   },
   {
     title: "Pazaryeri",
+    module: "marketplace",
     items: [
       ...Object.entries(MARKETPLACES).map(([code, label]) => ({ to: `/pazaryeri/${code}`, ico: "•", label })),
       { to: "/hakedis", ico: "◷", label: "Hakediş Takibi" },
@@ -122,13 +128,14 @@ const NAV: { title: string; items: NavItem[] }[] = [
     title: "Muhasebe",
     items: [
       { to: "/musteriler", ico: "◎", label: "Müşteriler" },
-      { to: "/fatura", ico: "▤", label: "Fatura" },
+      { to: "/fatura", ico: "▤", label: "Fatura", module: "invoice" },
     ],
   },
   {
     title: "Yönetim",
     items: [
       { to: "/kullanicilar", ico: "◉", label: "Kullanıcılar", roles: ["owner"] },
+      { to: "/entegrasyonlar", ico: "⇄", label: "Entegrasyonlar", roles: ["owner", "manager"] },
       { to: "/ayarlar", ico: "⚙", label: "Ayarlar", roles: ["owner"] },
     ],
   },
@@ -136,10 +143,8 @@ const NAV: { title: string; items: NavItem[] }[] = [
 
 // Ana menü listesinde yer almayan mevcut sayfalar; "Diğer" altında kapalı durur.
 const OTHER: NavItem[] = [
-  { to: "/", ico: "◈", label: "Özet" },
-  { to: "/tamir", ico: "⚒", label: "Tamir & Sipariş" },
-  { to: "/birikim", ico: "◔", label: "Birikim & Altın Günü" },
-  { to: "/kurlar", ico: "₺", label: "Kurlar", roles: ["owner", "manager"] },
+  { to: "/tamir", ico: "⚒", label: "Altın Tamiri" },
+  { to: "/kurlar", ico: "₺", label: "Canlı Kur" },
 ];
 
 function NavItemLink({ item }: { item: NavItem }) {
@@ -152,16 +157,16 @@ function NavItemLink({ item }: { item: NavItem }) {
   );
 }
 
-function Shell({ me, children }: { me: Me; children: ReactNode }) {
+function Shell({ me, reloadMe, children }: { me: Me; reloadMe: () => Promise<void>; children: ReactNode }) {
   const nav = useNavigate();
   const [showOther, setShowOther] = useState(false);
-  const allowed = (n: NavItem) => !n.roles || n.roles.includes(me.user.role);
+  const allowed = (n: NavItem) => (!n.roles || n.roles.includes(me.user.role)) && (!n.module || me.modules[n.module]);
   const { rates, setRates, live } = useLiveRates(true);
   useEffect(() => {
     api<Rate[]>("/rates").then(setRates).catch(() => {});
   }, [setRates]);
   return (
-    <Ctx.Provider value={{ me, rates, setRates }}>
+    <Ctx.Provider value={{ me, rates, setRates, reloadMe }}>
       <div className="shell">
         <aside className="side">
           <Link to="/" className="brand" title="Özet">
@@ -174,7 +179,7 @@ function Shell({ me, children }: { me: Me; children: ReactNode }) {
             </div>
           </Link>
           <nav className="nav">
-            {NAV.map((g) => ({ ...g, items: g.items.filter(allowed) }))
+            {NAV.filter((g) => !g.module || me.modules[g.module]).map((g) => ({ ...g, items: g.items.filter(allowed) }))
               .filter((g) => g.items.length)
               .map((g) => (
                 <Fragment key={g.title}>
@@ -188,11 +193,8 @@ function Shell({ me, children }: { me: Me; children: ReactNode }) {
             {showOther && (
               <>
                 {OTHER.filter(allowed).map((n) => <NavItemLink key={n.to} item={n} />)}
-                <a href={`${BASE}/vitrin/${me.store.id}`} target="_blank" rel="noreferrer">
-                  <span className="ico">▣</span>Vitrin fiyat ekranı
-                </a>
                 <a href={`${BASE}/takip`} target="_blank" rel="noreferrer">
-                  <span className="ico">⌕</span>Sipariş takip sayfası
+                  <span className="ico">⌕</span>Tamir Takip
                 </a>
               </>
             )}
@@ -224,17 +226,18 @@ function Shell({ me, children }: { me: Me; children: ReactNode }) {
 function Private() {
   const [me, setMe] = useState<Me | null>(null);
   const [failed, setFailed] = useState(false);
+  const load = useCallback(() => api<Me>("/auth/me").then(setMe), []);
   useEffect(() => {
     if (!auth.token) return setFailed(true);
-    api<Me>("/auth/me").then(setMe).catch(() => setFailed(true));
-  }, []);
+    load().catch(() => setFailed(true));
+  }, [load]);
   if (failed) return <Navigate to="/giris" replace />;
   if (!me) return <div className="empty">Yükleniyor…</div>;
   return (
-    <Shell me={me}>
+    <Shell me={me} reloadMe={load}>
       <Routes>
         <Route path="/" element={<Dashboard />} />
-        <Route path="/satis" element={<Pos />} />
+        {me.modules.retail && <Route path="/satis" element={<Pos />} />}
         <Route path="/satislar" element={<Sales />} />
         <Route path="/satislar/:id" element={<Receipt />} />
         <Route path="/stok" element={<Stock />} />
@@ -249,9 +252,10 @@ function Private() {
         <Route path="/kullanicilar" element={<Users />} />
         <Route path="/giderler" element={<Expenses />} />
         <Route path="/kasa" element={<Cash />} />
-        <Route path="/fatura" element={<Invoices />} />
-        <Route path="/hakedis" element={<Settlements />} />
-        {Object.keys(MARKETPLACES).map((code) => (
+        <Route path="/entegrasyonlar" element={<Integrations />} />
+        {me.modules.invoice && <Route path="/fatura" element={<Invoices />} />}
+        {me.modules.marketplace && <Route path="/hakedis" element={<Settlements />} />}
+        {me.modules.marketplace && Object.keys(MARKETPLACES).map((code) => (
           <Route key={code} path={`/pazaryeri/${code}`} element={<Marketplace key={code} code={code} />} />
         ))}
         <Route path="/ayarlar" element={<Settings />} />

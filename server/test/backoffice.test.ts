@@ -87,7 +87,7 @@ describe("kar-zarar", () => {
     const cost = Math.round((p.cost_has_mg * has) / 1000);
     expect(r.cost).toBe(cost);
     expect(r.net).toBe(12_000_000 - cost - 609_000 - 100_000);
-    expect(r.months.reduce((a: number, m: { net: number }) => a + m.net, 0)).toBe(r.net);
+    expect(r.periods.reduce((a: number, m: { net: number }) => a + m.net, 0)).toBe(r.net);
     expect(r.channels[0].channel).toBe("trendyol");
     expect((await call("GET", `/reports/profit?${RANGE}`, undefined, cashier)).status).toBe(403);
   });

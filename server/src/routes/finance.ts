@@ -3,7 +3,7 @@ import { z } from "zod";
 import { requireRole } from "../app.js";
 import { audit, type DB } from "../db.js";
 import { assertCashAllowed, getSettings, HttpError } from "../domain.js";
-import { COST_TRY } from "./sales.js";
+import { COST_TRY, FEES } from "./sales.js";
 
 const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Tarih geçersiz");
 const range = z.object({ from: day, to: day });
@@ -138,29 +138,43 @@ export async function financeRoutes(app: FastifyInstance) {
   /* ---------- Kar-Zarar ---------- */
   app.get("/reports/profit", async (req) => {
     requireRole(req, "owner", "manager");
-    const { from, to } = range.parse(req.query);
+    const { from, to, channel, group } = range.extend({ channel: z.string().default(""), group: z.enum(["day", "week", "month"]).default("month") }).parse(req.query);
     const args = [req.user.sid, from, to];
+    const saleArgs = [...args, channel, channel];
     const SALES = `FROM sales s LEFT JOIN marketplace_orders m ON m.sale_id=s.id
-                   WHERE s.store_id=? AND s.status='completed' AND date(s.created_at) BETWEEN ? AND ?`;
+                   WHERE s.store_id=? AND s.status='completed' AND date(s.created_at) BETWEEN ? AND ? AND (?='' OR s.channel=?)`;
+    // Hafta pazartesi başlar
+    const periodOf = (col: string) => ({ day: `date(${col})`, week: `date(${col},'weekday 0','-6 days')`, month: `strftime('%Y-%m',${col})` })[group];
     const SUMS = `COUNT(*) AS count, COALESCE(SUM(s.total_try),0) AS revenue, COALESCE(SUM(${COST_TRY}),0) AS cost,
-                  COALESCE(SUM(m.commission_try),0) AS commission, COALESCE(SUM(m.shipping_try),0) AS shipping`;
-    type Sums = { count: number; revenue: number; cost: number; commission: number; shipping: number };
-    const gross = (x: Sums) => x.revenue - x.cost - x.commission - x.shipping;
+                  COALESCE(SUM(m.commission_try),0) AS commission, COALESCE(SUM(m.shipping_try),0) AS shipping,
+                  COALESCE(SUM(m.service_try),0) AS service, COALESCE(SUM(m.collection_try),0) AS collection, COALESCE(SUM(${FEES}),0) AS fees`;
+    type Sums = { count: number; revenue: number; cost: number; commission: number; shipping: number; service: number; collection: number; fees: number };
+    const gross = (x: Sums) => x.revenue - x.cost - x.fees;
 
-    const total = db.prepare(`SELECT ${SUMS} ${SALES}`).get(...args) as Sums;
-    const channels = db.prepare(`SELECT s.channel, ${SUMS} ${SALES} GROUP BY s.channel ORDER BY revenue DESC`).all(...args) as (Sums & { channel: string })[];
-    const saleMonths = db.prepare(`SELECT strftime('%Y-%m', s.created_at) AS month, ${SUMS} ${SALES} GROUP BY month`).all(...args) as (Sums & { month: string })[];
+    const total = db.prepare(`SELECT ${SUMS} ${SALES}`).get(...saleArgs) as Sums;
+    const channels = db.prepare(`SELECT s.channel, ${SUMS} ${SALES} GROUP BY s.channel ORDER BY revenue DESC`).all(...saleArgs) as (Sums & { channel: string })[];
+    const saleRows = db.prepare(`SELECT ${periodOf("s.created_at")} AS period, s.channel, ${SUMS} ${SALES} GROUP BY period, s.channel`).all(...saleArgs) as (Sums & { period: string; channel: string })[];
+    // Kira, maaş gibi giderler tek bir kanala ait değildir; kanal seçilince hesaba katılmaz
+    const expArgs = channel ? [0, from, to] : args;
     const EXP = "FROM expenses WHERE store_id=? AND expense_date BETWEEN ? AND ? AND status='active'";
-    const expenses = db.prepare(`SELECT category, SUM(amount_try) AS total ${EXP} GROUP BY category ORDER BY total DESC`).all(...args) as { category: string; total: number }[];
-    const expMonths = db.prepare(`SELECT substr(expense_date,1,7) AS month, SUM(amount_try) AS total ${EXP} GROUP BY month`).all(...args) as { month: string; total: number }[];
+    const expenses = db.prepare(`SELECT category, SUM(amount_try) AS total ${EXP} GROUP BY category ORDER BY total DESC`).all(...expArgs) as { category: string; total: number }[];
+    const expRows = db.prepare(`SELECT ${periodOf("expense_date")} AS period, SUM(amount_try) AS total ${EXP} GROUP BY period`).all(...expArgs) as { period: string; total: number }[];
 
     const expenseTotal = expenses.reduce((a, e) => a + e.total, 0);
-    const months = [...new Set([...saleMonths, ...expMonths].map((m) => m.month))].sort().map((month) => {
-      const s = saleMonths.find((x) => x.month === month);
-      const e = expMonths.find((x) => x.month === month)?.total ?? 0;
-      const g = s ? gross(s) : 0;
-      return { month, revenue: s?.revenue ?? 0, gross: g, expenses: e, net: g - e };
+    const periods = [...new Set([...saleRows, ...expRows].map((m) => m.period))].sort().reverse().map((period) => {
+      const rows = saleRows.filter((x) => x.period === period);
+      const e = expRows.find((x) => x.period === period)?.total ?? 0;
+      const g = rows.reduce((a, r) => a + gross(r), 0);
+      return {
+        period,
+        count: rows.reduce((a, r) => a + r.count, 0),
+        revenue: rows.reduce((a, r) => a + r.revenue, 0),
+        gross: g,
+        expenses: e,
+        net: g - e,
+        channels: Object.fromEntries(rows.map((r) => [r.channel, { revenue: r.revenue, gross: gross(r) }])),
+      };
     });
-    return { ...total, gross: gross(total), expenses: expenseTotal, net: gross(total) - expenseTotal, byExpense: expenses, channels: channels.map((c) => ({ ...c, gross: gross(c) })), months };
+    return { ...total, gross: gross(total), expenses: expenseTotal, net: gross(total) - expenseTotal, byExpense: expenses, channels: channels.map((c) => ({ ...c, gross: gross(c) })), periods };
   });
 }

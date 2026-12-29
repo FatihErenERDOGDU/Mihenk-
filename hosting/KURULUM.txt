@@ -49,7 +49,7 @@ ORTAM DEĞİŞKENLERİ (isteğe bağlı, boş bırakılabilir)
 
 BIRFATURA BAĞLANTISI (isteğe bağlı)
    - Mihenk https ile açılan kalıcı bir alan adında çalışmalı.
-   - Mihenk > Ayarlar > BirFatura bağlantısı: API şifresi oluşturup kopyalayın, mağaza ilini, ilçesini ve
+   - Mihenk > Entegrasyonlar > BirFatura bağlantısı: API şifresi oluşturup kopyalayın, mağaza ilini, ilçesini ve
      telefonunu yazın, "Bağlantı açık" kutusunu işaretleyip kaydedin.
    - BirFatura'da Özel Entegrasyon mağazası açın. Web sitesi adresine Mihenk'in adresini,
      API Şifresi alanına kopyaladığınız şifreyi girin.

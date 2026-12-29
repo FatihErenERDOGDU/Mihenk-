@@ -3,6 +3,7 @@ import { z } from "zod";
 import { requireRole } from "../app.js";
 import { audit } from "../db.js";
 import { hasOf, HttpError, nextBarcode, priceProduct, type ProductLike } from "../domain.js";
+import { MARKETPLACES } from "./marketplaces.js";
 
 const productSchema = z.object({
   name: z.string().min(2),
@@ -23,6 +24,17 @@ const productSchema = z.object({
   image: z.string().max(200_000, "Görsel çok büyük").regex(/^data:image\/(jpeg|png|webp);base64,/, "Geçersiz görsel").nullable().optional(),
   active: z.boolean().optional(),
 });
+
+const categorySchema = z.object({
+  name: z.string().trim().min(2),
+  description: z.string().nullable().optional(),
+  parent_id: z.number().int().nullable().default(null),
+  milyem: z.number().int().min(1).max(1000).nullable().default(null),
+  labor_milyem: z.number().int().min(0).max(1000).nullable().default(null),
+});
+
+/** Ürün listelerinde alt kategori "BİLEZİK › CNC BİLEZİK" olarak görünür */
+const CATEGORY_NAME = "COALESCE(cp.name || ' › ', '') || c.name";
 
 const importRow = z.object({
   name: z.string().min(2),
@@ -45,27 +57,38 @@ export async function stockRoutes(app: FastifyInstance) {
   app.get("/categories", async (req) =>
     db
       .prepare(
-        `SELECT c.*, (SELECT COUNT(*) FROM products p WHERE p.category_id=c.id AND p.status='in_stock') AS product_count
-         FROM categories c WHERE c.store_id=? ORDER BY c.name`,
+        `SELECT c.*, ${CATEGORY_NAME} AS path,
+           (SELECT COUNT(*) FROM products p JOIN categories pc ON pc.id=p.category_id WHERE (pc.id=c.id OR pc.parent_id=c.id) AND p.status='in_stock') AS product_count
+         FROM categories c LEFT JOIN categories cp ON cp.id=c.parent_id WHERE c.store_id=? ORDER BY COALESCE(cp.name, c.name), c.parent_id IS NOT NULL, c.name`,
       )
       .all(req.user.sid),
   );
+  /** İki seviye vardır: ana kategori ve onun altındaki modeller */
+  const checkParent = (sid: number, parentId: number | null, id?: number) => {
+    if (!parentId) return;
+    const parent = db.prepare("SELECT parent_id FROM categories WHERE id=? AND store_id=?").get(parentId, sid) as { parent_id: number | null } | undefined;
+    if (!parent) throw new HttpError(404, "Üst kategori bulunamadı.");
+    if (parentId === id || parent.parent_id) throw new HttpError(400, "Alt kategorinin altına kategori açılamaz.");
+    if (id && db.prepare("SELECT 1 FROM categories WHERE parent_id=?").get(id)) throw new HttpError(400, "Alt kategorisi olan kategori başka kategorinin altına taşınamaz.");
+  };
   app.post("/categories", async (req) => {
     requireRole(req, "owner", "manager");
-    const b = z.object({ name: z.string().trim().min(2), description: z.string().nullable().optional() }).parse(req.body);
+    const b = categorySchema.parse(req.body);
+    checkParent(req.user.sid, b.parent_id);
     const name = b.name.toLocaleUpperCase("tr-TR");
     if (db.prepare("SELECT 1 FROM categories WHERE store_id=? AND name=?").get(req.user.sid, name)) throw new HttpError(409, "Bu kategori zaten var.");
-    const r = db.prepare("INSERT INTO categories (store_id,name,description) VALUES (?,?,?)").run(req.user.sid, name, b.description ?? null);
+    const r = db.prepare("INSERT INTO categories (store_id,name,description,parent_id,milyem,labor_milyem) VALUES (?,?,?,?,?,?)").run(req.user.sid, name, b.description ?? null, b.parent_id, b.milyem, b.labor_milyem);
     return { id: Number(r.lastInsertRowid) };
   });
   app.put("/categories/:id", async (req) => {
     requireRole(req, "owner", "manager");
     const id = Number((req.params as { id: string }).id);
-    const b = z.object({ name: z.string().trim().min(2), description: z.string().nullable().optional(), active: z.boolean() }).parse(req.body);
+    const b = categorySchema.extend({ active: z.boolean() }).parse(req.body);
+    checkParent(req.user.sid, b.parent_id, id);
     const name = b.name.toLocaleUpperCase("tr-TR");
     if (!db.prepare("SELECT 1 FROM categories WHERE id=? AND store_id=?").get(id, req.user.sid)) throw new HttpError(404, "Kategori bulunamadı.");
     if (db.prepare("SELECT 1 FROM categories WHERE store_id=? AND name=? AND id<>?").get(req.user.sid, name, id)) throw new HttpError(409, "Bu kategori zaten var.");
-    db.prepare("UPDATE categories SET name=?, description=?, active=? WHERE id=?").run(name, b.description ?? null, Number(b.active), id);
+    db.prepare("UPDATE categories SET name=?, description=?, active=?, parent_id=?, milyem=?, labor_milyem=? WHERE id=?").run(name, b.description ?? null, Number(b.active), b.parent_id, b.milyem, b.labor_milyem, id);
     audit(db, req.user.sid, req.user.uid, "category.update", "category", id, b);
     return { ok: true };
   });
@@ -85,6 +108,8 @@ export async function stockRoutes(app: FastifyInstance) {
         category_id: z.coerce.number().optional(),
         active: z.enum(["0", "1"]).optional(),
         idle_days: z.coerce.number().optional(),
+        // store: yalnızca mağazada satılanlar; pazaryeri kodu: orada satışa açık olanlar
+        channel: z.enum(["store", ...MARKETPLACES]).optional(),
         limit: z.coerce.number().max(5000).default(500),
       })
       .parse(req.query);
@@ -95,8 +120,13 @@ export async function stockRoutes(app: FastifyInstance) {
       args.push(q.status);
     }
     if (q.category_id) {
-      where.push("p.category_id=?");
-      args.push(q.category_id);
+      where.push("(c.id=? OR c.parent_id=?)");
+      args.push(q.category_id, q.category_id);
+    }
+    if (q.channel === "store") where.push("NOT EXISTS (SELECT 1 FROM product_listings l WHERE l.product_id=p.id)");
+    else if (q.channel) {
+      where.push("EXISTS (SELECT 1 FROM product_listings l WHERE l.product_id=p.id AND l.marketplace=?)");
+      args.push(q.channel);
     }
     if (q.q) {
       where.push("(p.name LIKE ? OR p.barcode LIKE ? OR p.sku LIKE ? OR p.brand LIKE ?)");
@@ -112,8 +142,9 @@ export async function stockRoutes(app: FastifyInstance) {
     }
     const rows = db
       .prepare(
-        `SELECT p.*, c.name AS category, s.name AS supplier FROM products p
-         LEFT JOIN categories c ON c.id=p.category_id LEFT JOIN suppliers s ON s.id=p.supplier_id
+        `SELECT p.*, ${CATEGORY_NAME} AS category, s.name AS supplier,
+           (SELECT group_concat(marketplace) FROM product_listings WHERE product_id=p.id) AS listings FROM products p
+         LEFT JOIN categories c ON c.id=p.category_id LEFT JOIN categories cp ON cp.id=c.parent_id LEFT JOIN suppliers s ON s.id=p.supplier_id
          WHERE ${where.join(" AND ")} ORDER BY p.id DESC LIMIT ?`,
       )
       .all(...args, q.limit) as (ProductLike & Record<string, unknown>)[];
@@ -132,10 +163,10 @@ export async function stockRoutes(app: FastifyInstance) {
       .get(sid);
     const byCategory = db
       .prepare(
-        `SELECT COALESCE(c.name,'DİĞER') AS name, COUNT(*) AS count, SUM(p.weight_mg) AS weight_mg,
+        `SELECT COALESCE(${CATEGORY_NAME},'DİĞER') AS name, COUNT(*) AS count, SUM(p.weight_mg) AS weight_mg,
                 SUM(p.weight_mg*p.milyem/1000) AS has_mg
-         FROM products p LEFT JOIN categories c ON c.id=p.category_id
-         WHERE p.store_id=? AND p.status='in_stock' GROUP BY c.name ORDER BY has_mg DESC`,
+         FROM products p LEFT JOIN categories c ON c.id=p.category_id LEFT JOIN categories cp ON cp.id=c.parent_id
+         WHERE p.store_id=? AND p.status='in_stock' GROUP BY c.id ORDER BY has_mg DESC`,
       )
       .all(sid);
     const scrap = db.prepare("SELECT COALESCE(SUM(has_mg),0) AS has_mg, COALESCE(SUM(weight_mg),0) AS weight_mg FROM scrap_pool WHERE store_id=?").get(sid);
@@ -179,6 +210,22 @@ export async function stockRoutes(app: FastifyInstance) {
       );
     audit(db, req.user.sid, req.user.uid, "product.create", "product", Number(r.lastInsertRowid), { ...b, image: undefined });
     return { id: Number(r.lastInsertRowid), barcode };
+  });
+
+  /** Seçilen ürünleri bir pazaryerinde satışa açar ya da oradan kaldırır */
+  app.post("/products/listings", async (req) => {
+    requireRole(req, "owner", "manager");
+    const b = z.object({ ids: z.array(z.number().int()).min(1, "Ürün seçin").max(5000), marketplace: z.enum(MARKETPLACES), listed: z.boolean() }).parse(req.body);
+    const own = db.prepare("SELECT 1 FROM products WHERE id=? AND store_id=?");
+    const change = db.prepare(b.listed ? "INSERT OR IGNORE INTO product_listings (product_id,marketplace) VALUES (?,?)" : "DELETE FROM product_listings WHERE product_id=? AND marketplace=?");
+    db.transaction(() => {
+      for (const id of b.ids) {
+        if (!own.get(id, req.user.sid)) throw new HttpError(404, "Ürün bulunamadı.");
+        change.run(id, b.marketplace);
+      }
+    })();
+    audit(db, req.user.sid, req.user.uid, "product.listings", "product", undefined, { count: b.ids.length, marketplace: b.marketplace, listed: b.listed });
+    return { ok: true };
   });
 
   /** Excel/CSV'den toplu ürün girişi. Bir satır hatalıysa hiçbiri eklenmez. */

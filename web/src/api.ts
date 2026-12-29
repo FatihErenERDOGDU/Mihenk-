@@ -65,6 +65,7 @@ export const toKurus = (v: string) => {
 const isoDay = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 export const today = () => isoDay(new Date());
 export const daysAgo = (n: number) => { const d = new Date(); d.setDate(d.getDate() - n); return isoDay(d); };
+export const monthsAgo = (n: number) => { const d = new Date(); const day = d.getDate(); d.setMonth(d.getMonth() - n); if (d.getDate() !== day) d.setDate(0); return isoDay(d); };
 export const monthStart = () => today().slice(0, 8) + "01";
 export const yearStart = () => today().slice(0, 5) + "01-01";
 

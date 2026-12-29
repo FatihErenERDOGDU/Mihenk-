@@ -4,18 +4,18 @@ import { api, dateTime } from "../api";
 import { Badge, ErrorBox, Field, toast, useApi } from "./ui";
 
 interface Config {
-  enabled: number; include_marketplaces: number; start_date: string; city: string | null; town: string | null; phone: string | null;
+  enabled: number; include_marketplaces: number; require_approval: number; start_date: string; city: string | null; town: string | null; phone: string | null;
   has_token: boolean; pending: number; missing_tax_no: number; last_call_at: string | null; last_call: string | null;
 }
 
-/** Ayarlar sayfasındaki BirFatura bağlantı kartı */
+/** Entegrasyonlar sayfasındaki BirFatura bağlantı kartı */
 export default function BirFatura() {
   const { data: c, error: loadError, reload } = useApi<Config>("/birfatura");
-  const [f, setF] = useState({ enabled: false, include_marketplaces: false, start_date: "", city: "", town: "", phone: "" });
+  const [f, setF] = useState({ enabled: false, include_marketplaces: false, require_approval: true, start_date: "", city: "", town: "", phone: "" });
   const [token, setToken] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   useEffect(() => {
-    if (c) setF({ enabled: !!c.enabled, include_marketplaces: !!c.include_marketplaces, start_date: c.start_date, city: c.city ?? "", town: c.town ?? "", phone: c.phone ?? "" });
+    if (c) setF({ enabled: !!c.enabled, include_marketplaces: !!c.include_marketplaces, require_approval: !!c.require_approval, start_date: c.start_date, city: c.city ?? "", town: c.town ?? "", phone: c.phone ?? "" });
   }, [c]);
   if (!c) return <ErrorBox error={loadError} />;
   const set = (k: string) => (e: any) => setF({ ...f, [k]: e.target.type === "checkbox" ? e.target.checked : e.target.value });
@@ -60,7 +60,8 @@ export default function BirFatura() {
           <Field label="Bu tarihten sonraki satışlar" hint="Öncekiler gönderilmez"><input type="date" value={f.start_date} onChange={set("start_date")} required /></Field>
         </div>
         <div className="muted" style={{ fontSize: 12 }}>İl, ilçe ve telefon BirFatura'da zorunlu. Müşteri kaydında yoksa mağazanınki gönderilir.</div>
-        <label className="check"><input type="checkbox" checked={f.include_marketplaces} onChange={set("include_marketplaces")} /> Pazaryeri satışlarını da gönder (pazaryerini BirFatura'ya ayrıca bağladıysanız açmayın, çift fatura kesilir)</label>
+        <label className="check"><input type="checkbox" checked={f.include_marketplaces} onChange={set("include_marketplaces")} /> Pazaryeri satışlarını kendiliğinden gönder (pazaryerini BirFatura'ya ayrıca bağladıysanız açmayın, çift fatura kesilir)</label>
+        <label className="check"><input type="checkbox" checked={f.require_approval} onChange={set("require_approval")} /> Mağaza satışını, ödemesi gelip taslağı onaylanınca gönder</label>
         <label className="check"><input type="checkbox" checked={f.enabled} onChange={set("enabled")} /> Bağlantı açık</label>
         <button className="primary">Kaydet</button>
       </form>

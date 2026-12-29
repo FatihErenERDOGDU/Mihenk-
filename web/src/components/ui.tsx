@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState, type ReactNode } from "react";
-import { api, daysAgo, monthStart, today, yearStart } from "../api";
+import { api, CHANNEL_LABEL, daysAgo, MARKETPLACES, monthsAgo, monthStart, today, yearStart } from "../api";
+import { useSession } from "../App";
 
 export function useApi<T = any>(path: string | null, deps: unknown[] = []) {
   const [data, setData] = useState<T | null>(null);
@@ -116,8 +117,33 @@ export function ErrorBox({ error }: { error: string | null }) {
 export interface Range { from: string; to: string }
 export const thisMonth = (): Range => ({ from: monthStart(), to: today() });
 
+export const lastDays = (n: number): Range => ({ from: daysAgo(n - 1), to: today() });
+
+/** Özet bölümlerinin sağ üstündeki dönem seçimi; tarih kutuları yalnızca "Tarih gir" seçilince açılır */
+export function PeriodPicker({ value, onChange }: { value: Range; onChange: (r: Range) => void }) {
+  const [custom, setCustom] = useState(false);
+  const presets: [string, string][] = [[today(), "Bugün"], [daysAgo(6), "7 Gün"], [daysAgo(29), "30 Gün"], [monthsAgo(3), "3 Ay"], [monthsAgo(6), "6 Ay"], ["custom", "Tarih Gir"]];
+  return (
+    <div className="row gap wrap">
+      {custom && <>
+        <input type="date" aria-label="Başlangıç" value={value.from} max={value.to} onChange={(e) => e.target.value && onChange({ ...value, from: e.target.value })} style={{ width: 145 }} />
+        <input type="date" aria-label="Bitiş" value={value.to} min={value.from} onChange={(e) => e.target.value && onChange({ ...value, to: e.target.value })} style={{ width: 145 }} />
+      </>}
+      <Segmented value={custom ? "custom" : value.from} options={presets} onChange={(v) => { setCustom(v === "custom"); if (v !== "custom") onChange({ from: v, to: today() }); }} />
+    </div>
+  );
+}
+
+/** Tümü / Mağaza / pazaryerleri sekmeleri. Kapalı modülün sekmesi çıkmaz; tek kanal kalırsa sekmeye gerek yoktur. */
+export function ChannelTabs({ value, onChange }: { value: string; onChange: (v: string) => void }) {
+  const { me } = useSession();
+  if (!me.modules.marketplace) return null;
+  const options: [string, string][] = [["", "Tümü"], ...(me.modules.retail ? ([["store", CHANNEL_LABEL.store]] as [string, string][]) : []), ...Object.entries(MARKETPLACES)];
+  return <div style={{ marginBottom: 14, maxWidth: "100%", overflowX: "auto" }}><Segmented value={value} options={options} onChange={onChange} /></div>;
+}
+
 export function RangePicker({ value, onChange }: { value: Range; onChange: (r: Range) => void }) {
-  const presets: [string, string][] = [["Bugün", today()], ["7 gün", daysAgo(6)], ["Bu ay", monthStart()], ["Bu yıl", yearStart()]];
+  const presets: [string, string][] = [["Bugün", today()], ["7 gün", daysAgo(6)], ["30 gün", daysAgo(29)], ["Bu ay", monthStart()], ["Bu yıl", yearStart()]];
   return (
     <div className="row gap wrap">
       <div className="segmented">

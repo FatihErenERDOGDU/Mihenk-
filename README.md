@@ -51,8 +51,8 @@ Notlar: ücretsiz sunucu 15 dakika boş kalınca uyur, ilk açılış 30-60 sn s
 | Finans | Giderler, Kasa (nakit hareketleri ve gün sonu sayımı), Kar-Zarar |
 | Pazaryeri | Trendyol, Hepsiburada, N11, Pazarama, Amazon, İdefix, Hakediş Takibi |
 | Muhasebe | Müşteriler, Fatura |
-| Yönetim | Kullanıcılar, Ayarlar |
-| Diğer (kapalı durur) | Özet, Tamir & Sipariş, Birikim & Altın Günü, Kurlar, vitrin ve takip sayfaları |
+| Yönetim | Kullanıcılar, Entegrasyonlar, Ayarlar |
+| Diğer (kapalı durur) | Altın Tamiri, Canlı Kur, Tamir Takip (Özet, sol üstteki logodan açılır) |
 
 Dış bağlantı gerektiren kısımlar:
 
@@ -64,7 +64,7 @@ Dış bağlantı gerektiren kısımlar:
 
 Mihenk, BirFatura'nın [Özel Entegrasyon API](https://developers.birfatura.com/dokuman/ozel-entegrasyon-api) sözleşmesini (v1.0) uygular. İstekleri BirFatura atar, Mihenk cevaplar; bu yüzden Mihenk'in https ile açılan kalıcı bir adreste çalışması gerekir.
 
-1. Ayarlar → BirFatura bağlantısı: API şifresi oluşturup kopyalayın, mağaza bilgilerini doldurup bağlantıyı açın.
+1. Entegrasyonlar → BirFatura bağlantısı: API şifresi oluşturup kopyalayın, mağaza bilgilerini doldurup bağlantıyı açın.
 2. BirFatura'da Özel Entegrasyon mağazası açın; web sitesi adresini ve API şifresini girin.
 3. Sipariş durumlarını getirip "Faturalanacak" durumunu seçin, satışları çekin.
 
@@ -82,7 +82,11 @@ Mihenk, BirFatura'nın [Özel Entegrasyon API](https://developers.birfatura.com/
 
 | Modül | Özellikler |
 |---|---|
-| Özet | Ciro (TL ve has), has bazlı kâr ve marj, 30 günlük ciro grafiği, has pozisyonu (altın %1 oynarsa stok değeri ne olur), uyarılar |
+| Modüller | Perakende satış, Pazaryeri ve Fatura Ayarlar'dan ayrı ayrı açılıp kapanır; kapalı modülün menüsü ve sekmeleri görünmez |
+| Alış hesabı | Cins, ayar, milyem, gram ve cm seçilir; maliyet = has altın × gram × milyem ÷ 1000. Ayara göre sabit işçilik bir kez yazılır, satış ve kâr kendiliğinden çıkar |
+| Kanallar | Ürünler, Satış, Kar-Zarar ve Müşteriler Tümü / Mağaza / pazaryeri sekmeleriyle; günlük, haftalık, aylık kâr raporu (CSV ve yazdırma) |
+| Pazaryeri kesintileri | Komisyon, hizmet bedeli, kargo, tahsilat bedeli ve stopaj; ödeme planı iş günü veya takvim günüyle Hakediş Takibi'nden |
+| Özet | Bölüm bazında dönem seçimi, ciro (TL ve has), kâr ve marj, ciro grafiği, has pozisyonu (altın %1 oynarsa stok değeri ne olur), uyarılar |
 | Hızlı satış | Barkod okutma, ürün arama, tek tıkla ziynet, fiyatı elle değiştirme, indirim, parçalı ödeme (nakit, kart, havale, taksit, veresiye, eski altınla bozdurma) |
 | Uyum | 370.000 TL ve üzeri işlemde kimlik tespiti zorunluluğu, 30.000 TL üzeri işlemde nakit engeli, yüksek riskli müşteri uyarısı, eşikler ayarlardan değişir |
 | Stok | Gram + ayar + işçilik (milyem) fiyatlama, adet bazlı ziynet, EAN-13 barkod ve etiket basma, hareketsiz ürünler, kategori dağılımı, hurda havuzu |
