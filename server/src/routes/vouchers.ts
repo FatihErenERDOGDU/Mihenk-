@@ -6,11 +6,12 @@ import { checkCompliance, getSettings, hasOf, HttpError } from "../domain.js";
 const voucherSchema = z.object({
   customer_id: z.number().int().nullable().optional(),
   seller_name: z.string().min(3, "Satıcı ad soyad zorunlu"),
-  seller_tc: z.string().regex(/^\d{11}$/, "T.C. kimlik no 11 haneli olmalı").nullable().optional(),
+  seller_tc: z.string().regex(/^\d{10,11}$/, "T.C. kimlik no 11, VKN 10 haneli olmalı").nullable().optional(),
   seller_phone: z.string().nullable().optional(),
   seller_address: z.string().min(5, "Adres zorunlu (VUK 234)"),
   purchase_date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
   payment_method: z.enum(["cash", "transfer"]).default("transfer"),
+  has_rate: z.number().int().positive().optional(), // has altın TL/g (kuruş)
   items: z
     .array(
       z.object({
@@ -18,7 +19,9 @@ const voucherSchema = z.object({
         milyem: z.number().int().min(1).max(1000),
         weight_mg: z.number().int().positive(),
         qty: z.number().int().positive().default(1),
-        unit_price_try: z.number().int().positive(), // gram başı TL (kuruş)
+        // Gram başı TL (kuruş). Boşsa has kuru × milyem ile hesaplanır
+        unit_price_try: z.number().int().positive().optional(),
+        labor_milyem: z.number().int().min(0).max(1000).default(0), // satışta eklenecek işçilik
       }),
     )
     .min(1),
@@ -74,8 +77,18 @@ export async function voucherRoutes(app: FastifyInstance) {
     const b = voucherSchema.parse(req.body);
     const settings = getSettings(db, req.user.sid);
     const lines = b.items.map((i) => {
-      const total = Math.round((i.weight_mg * i.qty * i.unit_price_try) / 1000);
-      return { ...i, total_try: total, has_mg: hasOf(i.weight_mg * i.qty, i.milyem) };
+      const weight = i.weight_mg * i.qty;
+      const rate = b.has_rate;
+      if (!i.unit_price_try && !rate) throw new HttpError(400, "Has altın fiyatını girin.");
+      // Maliyet = has × gram × milyem. Gram fiyatı ayrıca yuvarlanmadığı için toplam kuruşu kuruşuna tutar.
+      const total = i.unit_price_try ? Math.round((weight * i.unit_price_try) / 1000) : Math.round((weight * i.milyem * rate!) / 1_000_000);
+      return {
+        ...i,
+        unit_price_try: i.unit_price_try ?? Math.round((rate! * i.milyem) / 1000),
+        total_try: total,
+        has_mg: hasOf(weight, i.milyem),
+        sale_try: rate ? total + Math.round((weight * i.labor_milyem * rate) / 1_000_000) : null,
+      };
     });
     const total = lines.reduce((a, l) => a + l.total_try, 0);
     const has = lines.reduce((a, l) => a + l.has_mg, 0);
@@ -84,8 +97,8 @@ export async function voucherRoutes(app: FastifyInstance) {
     const id = db.transaction(() => {
       const r = db
         .prepare(
-          `INSERT INTO expense_vouchers (store_id,branch_id,user_id,customer_id,seller_name,seller_tc,seller_phone,seller_address,purchase_date,total_try,total_has_mg,withholding_try,payment_method)
-           VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+          `INSERT INTO expense_vouchers (store_id,branch_id,user_id,customer_id,seller_name,seller_tc,seller_phone,seller_address,purchase_date,total_try,total_has_mg,withholding_try,payment_method,has_rate)
+           VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
         )
         .run(
           req.user.sid,
@@ -101,12 +114,13 @@ export async function voucherRoutes(app: FastifyInstance) {
           has,
           withholding,
           b.payment_method,
+          b.has_rate ?? null,
         );
       const vid = Number(r.lastInsertRowid);
       const ins = db.prepare(
-        "INSERT INTO expense_voucher_items (voucher_id,kind,milyem,weight_mg,qty,unit_price_try,total_try,has_mg) VALUES (?,?,?,?,?,?,?,?)",
+        "INSERT INTO expense_voucher_items (voucher_id,kind,milyem,weight_mg,qty,unit_price_try,total_try,has_mg,labor_milyem,sale_try) VALUES (?,?,?,?,?,?,?,?,?,?)",
       );
-      for (const l of lines) ins.run(vid, l.kind, l.milyem, l.weight_mg, l.qty, l.unit_price_try, l.total_try, l.has_mg);
+      for (const l of lines) ins.run(vid, l.kind, l.milyem, l.weight_mg, l.qty, l.unit_price_try, l.total_try, l.has_mg, l.labor_milyem, l.sale_try);
       return vid;
     })();
     audit(db, req.user.sid, req.user.uid, "voucher.create", "voucher", id, { total });

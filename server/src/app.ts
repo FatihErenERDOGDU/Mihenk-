@@ -15,6 +15,7 @@ import { financeRoutes } from "./routes/finance.js";
 import { purchaseRoutes } from "./routes/purchases.js";
 import { marketplaceRoutes } from "./routes/marketplaces.js";
 import { invoiceRoutes } from "./routes/invoices.js";
+import { birfaturaRoutes, birfaturaSettingsRoutes } from "./routes/birfatura.js";
 import { RateHub } from "./rates.js";
 
 export interface AuthUser {
@@ -45,7 +46,18 @@ export function requireRole(req: FastifyRequest, ...roles: AuthUser["role"][]) {
 }
 
 export async function buildApp(db: DB, opts: { logger?: boolean; jwtSecret?: string } = {}): Promise<FastifyInstance> {
-  const app = Fastify({ logger: opts.logger ?? false });
+  // Alt yolda yayın (örn. MIHENK_BASE_PATH=/kuyum360): gelen adresin başındaki yolu at.
+  // Hosting yolu zaten atmışsa adres değişmeden geçer.
+  const basePath = (process.env.MIHENK_BASE_PATH ?? "").replace(/\/+$/, "").replace(/^(?!\/)(.+)/, "/$1");
+  const app = Fastify({
+    logger: opts.logger ?? false,
+    rewriteUrl: (req) => {
+      const url = req.url ?? "/";
+      if (basePath && (url === basePath || url.startsWith(basePath + "/") || url.startsWith(basePath + "?")))
+        return url.slice(basePath.length).replace(/^(?!\/)/, "/");
+      return url;
+    },
+  });
   const secret = opts.jwtSecret ?? process.env.MIHENK_JWT_SECRET;
   if (!secret || secret.length < 32) {
     if (process.env.NODE_ENV === "production") throw new Error("MIHENK_JWT_SECRET en az 32 karakter olmalı");
@@ -89,6 +101,8 @@ export async function buildApp(db: DB, opts: { logger?: boolean; jwtSecret?: str
   await app.register(purchaseRoutes, { prefix: "/api" });
   await app.register(marketplaceRoutes, { prefix: "/api" });
   await app.register(invoiceRoutes, { prefix: "/api" });
+  await app.register(birfaturaSettingsRoutes, { prefix: "/api" });
+  await app.register(birfaturaRoutes, { prefix: "/api" });
 
   app.addHook("onClose", async () => app.rates.stop());
   return app;

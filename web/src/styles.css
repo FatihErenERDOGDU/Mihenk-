@@ -220,3 +220,6 @@ tr.void td:last-child { opacity: 1; text-decoration: none; }
   body { background: #fff; }
   .card { box-shadow: none; border: 0; }
 }
+
+.gold-item { border: 1px solid var(--line); border-radius: 12px; padding: 12px; display: grid; gap: 8px; }
+input[readonly] { background: #fbfaf7; }

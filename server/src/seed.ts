@@ -1,7 +1,7 @@
 import bcrypt from "bcryptjs";
 import { pathToFileURL } from "node:url";
-import { openDb, type DB } from "./db.js";
-import { nextBarcode } from "./domain.js";
+import { MARK_PAID_SALES, openDb, type DB } from "./db.js";
+import { addDays, nextBarcode } from "./domain.js";
 
 /** Demo mağaza: gerçekçi örnek verilerle doldurur. Çalıştırma: npm run seed */
 export function seed(db: DB, opts: { withSales?: boolean } = {}) {
@@ -36,6 +36,9 @@ export function seed(db: DB, opts: { withSales?: boolean } = {}) {
   const cats = ["BİLEZİK", "KOLYE", "YÜZÜK", "KÜPE", "ZİNCİR", "SET", "ZİYNET"];
   const catId: Record<string, number> = {};
   for (const c of cats) catId[c] = Number(db.prepare("INSERT INTO categories (store_id,name) VALUES (?,?)").run(store, c).lastInsertRowid);
+  // Alt kategoriler: modelin milyemi ve işçiliği ürüne kendiliğinden gelir
+  for (const [name, milyem, labor] of [["CNC BİLEZİK", 916, 45], ["ÖRGÜ BİLEZİK", 916, 60]] as const)
+    db.prepare("INSERT INTO categories (store_id,name,parent_id,milyem,labor_milyem) VALUES (?,?,?,?,?)").run(store, name, catId["BİLEZİK"], milyem, labor);
   const sup = Number(db.prepare("INSERT INTO suppliers (store_id,name,phone) VALUES (?,?,?)").run(store, "Altınbaş Toptan", "02125550000").lastInsertRowid);
 
   const add = (name: string, cat: string, milyem: number, g: number, labor: number, pricing: "gram" | "piece" = "gram", rate: string | null = null) => {
@@ -117,6 +120,7 @@ export function seed(db: DB, opts: { withSales?: boolean } = {}) {
       db.prepare("UPDATE products SET status='sold', sold_at=datetime('now','localtime',?) WHERE id=?").run(when, p.id);
     });
     seedBackOffice(db, { store, branch: b1, owner });
+    db.exec(MARK_PAID_SALES);
   }
 }
 
@@ -134,15 +138,16 @@ function seedBackOffice(db: DB, { store, branch, owner }: { store: number; branc
       store, branch, owner, category, description, amount, method, `-${ago} day`,
     );
 
-  const accounts: [string, number, number, number][] = [["trendyol", 30, 9_000, 14], ["hepsiburada", 35, 9_500, 14], ["n11", 25, 9_000, 10]];
+  const accounts: [string, number, number, number][] = [["trendyol", 30, 9_000, 7], ["hepsiburada", 35, 9_500, 14], ["n11", 25, 9_000, 10]];
   for (const [code, commission, shipping, days] of accounts)
-    db.prepare("INSERT INTO marketplace_accounts (store_id,code,shop_name,commission_permille,shipping_try,payout_days) VALUES (?,?,?,?,?,?)").run(store, code, "Mihenk Demo", commission, shipping, days);
+    db.prepare("INSERT INTO marketplace_accounts (store_id,code,shop_name,commission_permille,shipping_try,payout_days,payout_business) VALUES (?,?,?,?,?,?,?)").run(store, code, "Mihenk Demo", commission, shipping, days, Number(code === "trendyol"));
   // Son satışların birkaçını pazaryeri siparişine çevir: [pazaryeri, durum, kaç gün önce teslim, ödendi mi]
   const orders: [string, string, number | null, boolean][] = [["trendyol", "delivered", 4, false], ["hepsiburada", "delivered", 16, false], ["trendyol", "shipped", null, false], ["n11", "delivered", 20, true]];
   const sales = db.prepare("SELECT id, total_try FROM sales WHERE store_id=? AND customer_id IS NULL ORDER BY id LIMIT 4").all(store) as { id: number; total_try: number }[];
   sales.forEach((s, i) => {
     const [code, status, ago, paid] = orders[i];
     const acc = accounts.find((a) => a[0] === code)!;
+    const delivered = ago === null ? null : (db.prepare("SELECT date('now','localtime',?) AS d").get(`-${ago} day`) as { d: string }).d;
     // Pazaryeri fiyatı komisyonu karşılayacak kadar yüksek
     s.total_try = Math.round(s.total_try * 1.07);
     db.prepare("UPDATE sales SET channel=?, subtotal_try=?, total_try=?, total_has_mg=ROUND(?*1000.0/has_rate), created_at=datetime(created_at, ?) WHERE id=?").run(code, s.total_try, s.total_try, s.total_try, `-${ago ?? 0} day`, s.id);
@@ -150,9 +155,13 @@ function seedBackOffice(db: DB, { store, branch, owner }: { store: number; branc
     db.prepare("UPDATE sale_payments SET method='transfer', amount_try=? WHERE sale_id=?").run(s.total_try, s.id);
     db.prepare(
       `INSERT INTO marketplace_orders (store_id,sale_id,marketplace,order_no,commission_try,shipping_try,status,delivered_at,due_date,paid_at)
-       VALUES (?,?,?,?,?,?,?,date('now','localtime',?),date('now','localtime',?),CASE WHEN ? THEN date('now','localtime','-8 day') END)`,
-    ).run(store, s.id, code, `DEMO-${1001 + i}`, Math.round((s.total_try * acc[1]) / 1000), acc[2], status, ago === null ? null : `-${ago} day`, ago === null ? null : `${acc[3] - ago} day`, Number(paid));
+       VALUES (?,?,?,?,?,?,?,?,?,CASE WHEN ? THEN date('now','localtime','-8 day') END)`,
+    ).run(store, s.id, code, `DEMO-${1001 + i}`, Math.round((s.total_try * acc[1]) / 1000), acc[2], status, delivered, delivered && addDays(delivered, acc[3], code === "trendyol"), Number(paid));
   });
+
+  // Stoktaki birkaç ürün pazaryerlerinde de satışta
+  db.prepare("INSERT INTO product_listings SELECT id,'trendyol' FROM products WHERE store_id=? AND status='in_stock' AND pricing='gram' ORDER BY id LIMIT 8").run(store);
+  db.prepare("INSERT INTO product_listings SELECT id,'hepsiburada' FROM products WHERE store_id=? AND status='in_stock' AND pricing='gram' ORDER BY id LIMIT 4").run(store);
 
   const supplier = Number(db.prepare("INSERT INTO customers (store_id,kind,name,phone,city) VALUES (?,'supplier','Örnek Toptan Kuyumculuk','02120000000','İstanbul')").run(store).lastInsertRowid);
   const has = 9_460;

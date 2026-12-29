@@ -69,7 +69,38 @@ export const DEFAULT_SETTINGS: Record<string, string> = {
   voucher_withholding_permille: "0",
   record_retention_years: "8",
   vat_rate_percent: "20",
+  // Ayara göre sabit satış işçiliği (has'a eklenen milyem). Bir kez girilir, yeni alış ve satışlara kendiliğinden gelir.
+  labor_24: "30",
+  labor_22: "30",
+  labor_18: "30",
+  labor_14: "30",
+  labor_8: "30",
+  // Satın alınan modüller: kapalı modülün menüsü gizlenir, işlemleri kapanır
+  module_retail: "1",
+  module_marketplace: "1",
+  module_invoice: "1",
 };
+
+export type Module = "retail" | "marketplace" | "invoice";
+const MODULE_LABEL: Record<Module, string> = { retail: "Perakende satış", marketplace: "Pazaryeri", invoice: "Fatura" };
+
+export function requireModule(db: DB, storeId: number, m: Module) {
+  if (getSettings(db, storeId)[`module_${m}`] !== "1") throw new HttpError(403, `${MODULE_LABEL[m]} modülü kapalı. Ayarlar'dan açılabilir.`);
+}
+
+/** Resmî tatiller (sabit günler). Dinî bayramlar her yıl değiştiği için hesaba katılmaz. */
+const HOLIDAYS = ["01-01", "04-23", "05-01", "05-19", "07-15", "08-30", "10-29"];
+
+/** Teslim gününden sonraki n. gün; business ise hafta sonu ve sabit resmî tatiller sayılmaz */
+export function addDays(from: string, n: number, business: boolean): string {
+  const d = new Date(`${from}T00:00:00Z`);
+  for (let left = n; left > 0; ) {
+    d.setUTCDate(d.getUTCDate() + 1);
+    const off = d.getUTCDay() === 0 || d.getUTCDay() === 6 || HOLIDAYS.includes(d.toISOString().slice(5, 10));
+    if (!business || !off) left--;
+  }
+  return d.toISOString().slice(0, 10);
+}
 
 export function getSettings(db: DB, storeId: number): Record<string, string> {
   const rows = db.prepare("SELECT key,value FROM settings WHERE store_id=?").all(storeId) as { key: string; value: string }[];

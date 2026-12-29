@@ -1,10 +1,11 @@
 import { useState } from "react";
 import { useSearchParams } from "react-router-dom";
-import { api, date, gr, has, tl, today, toMg } from "../api";
+import { api, date, gr, has, MARKETPLACES, tl, today, toMg } from "../api";
 import { useSession } from "../App";
+import { KaratFields, karatOf } from "../components/Gold";
 import Barcode from "../components/Barcode";
 import { downloadCsv, parseCsv } from "../csv";
-import { Badge, Empty, ErrorBox, Field, Modal, PageHeader, Segmented, Stat, toast, useApi } from "../components/ui";
+import { Badge, ChannelTabs, Empty, ErrorBox, Field, Modal, PageHeader, Segmented, Stat, toast, useApi } from "../components/ui";
 
 type Tab = "list" | "idle" | "categories";
 
@@ -33,14 +34,25 @@ export default function Stock() {
   const [params] = useSearchParams();
   const [cat, setCat] = useState(params.get("cat") ?? "");
   const [state, setState] = useState("active");
+  const [channel, setChannel] = useState("");
+  const [picked, setPicked] = useState<number[]>([]);
+  const [target, setTarget] = useState("trendyol");
   const [form, setForm] = useState<any | null>(null);
   const [csv, setCsv] = useState(false);
   const [label, setLabel] = useState<any | null>(null);
   const { data: summary, reload: reloadSummary } = useApi("/products/summary");
   const { data: categories } = useApi<any[]>("/categories");
-  const path = tab === "idle" ? `/products?idle_days=60` : `/products?q=${encodeURIComponent(q)}${cat ? `&category_id=${cat}` : ""}${STATES[state][1]}`;
+  const path = tab === "idle" ? `/products?idle_days=60` : `/products?q=${encodeURIComponent(q)}${cat ? `&category_id=${cat}` : ""}${STATES[state][1]}${channel ? `&channel=${channel}` : ""}`;
   const { data: products, reload } = useApi<any[]>(path);
   const canEdit = me.user.role !== "cashier";
+  const listing = canEdit && me.modules.marketplace && tab === "list";
+  const list = async (listed: boolean) => {
+    try {
+      await api("/products/listings", { body: { ids: picked, marketplace: target, listed } });
+      toast(`${picked.length} ürün ${MARKETPLACES[target]} ${listed ? "listesine eklendi" : "listesinden çıkarıldı"}`);
+      setPicked([]); reload();
+    } catch (e) { toast((e as Error).message, "bad"); }
+  };
   const t = summary?.totals;
 
   return (
@@ -65,6 +77,8 @@ export default function Stock() {
         </div>
       )}
 
+      {tab === "list" && <ChannelTabs value={channel} onChange={(c) => { setChannel(c); setPicked([]); }} />}
+
       {tab === "categories" ? (
         <div className="card flush">
           <table>
@@ -86,13 +100,13 @@ export default function Stock() {
           </table>
         </div>
       ) : (
-        <div className="card flush">
+        <div className="card flush" style={{ overflowX: "auto" }}>
           {tab === "list" && (
             <div className="row gap" style={{ padding: 14, borderBottom: "1px solid var(--line)" }}>
               <input placeholder="Ürün adı, SKU, barkod veya marka ara" value={q} onChange={(e) => setQ(e.target.value)} style={{ maxWidth: 320 }} />
               <select value={cat} onChange={(e) => setCat(e.target.value)} style={{ maxWidth: 200 }}>
                 <option value="">Tüm kategoriler</option>
-                {categories?.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+                {categories?.map((c) => <option key={c.id} value={c.id}>{c.path}</option>)}
               </select>
               <select value={state} onChange={(e) => setState(e.target.value)} style={{ maxWidth: 160 }} aria-label="Durum">
                 {Object.entries(STATES).map(([k, [l]]) => <option key={k} value={k}>{l}</option>)}
@@ -101,16 +115,26 @@ export default function Stock() {
               <span className="muted">{products?.length ?? 0} ürün</span>
             </div>
           )}
+          {listing && picked.length > 0 && (
+            <div className="row gap wrap" style={{ padding: 14, borderBottom: "1px solid var(--line)" }}>
+              <b>{picked.length} ürün seçili</b>
+              <select value={target} onChange={(e) => setTarget(e.target.value)} style={{ width: 160 }} aria-label="Pazaryeri">{Object.entries(MARKETPLACES).map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select>
+              <button className="small primary" onClick={() => list(true)}>Bu pazaryerine ekle</button>
+              <button className="small" onClick={() => list(false)}>Bu pazaryerinden çıkar</button>
+              <button className="small ghost" onClick={() => setPicked([])}>Seçimi kaldır</button>
+            </div>
+          )}
           {tab === "idle" && <div className="alert info" style={{ margin: 14 }}>60 günden uzun süredir satılmayan ürünler. Vitrine öne çıkarmayı, kampanyayı veya eritmeyi düşünün.</div>}
           {products?.length === 0 && <Empty>Ürün bulunamadı.</Empty>}
           {!!products?.length && (
             <table>
-              <thead><tr><th>Görsel</th><th>Ürün</th><th>Kategori</th><th className="num">Gram</th><th className="num">Ayar</th><th className="num">İşçilik</th><th className="num">Maliyet</th><th className="num">Satış fiyatı</th><th>Durum</th><th></th></tr></thead>
+              <thead><tr>{listing && <th><input type="checkbox" aria-label="Hepsini seç" checked={picked.length === products.length} onChange={(e) => setPicked(e.target.checked ? products.map((p) => p.id) : [])} /></th>}<th>Görsel</th><th>Ürün</th><th>Kategori</th><th className="num">Gram</th><th className="num">Ayar</th><th className="num">İşçilik</th><th className="num">Maliyet</th><th className="num">Satış fiyatı</th><th>Durum</th><th></th></tr></thead>
               <tbody>
                 {products.map((p) => (
                   <tr key={p.id}>
+                    {listing && <td><input type="checkbox" aria-label={`${p.name} seç`} checked={picked.includes(p.id)} onChange={(e) => setPicked(e.target.checked ? [...picked, p.id] : picked.filter((x) => x !== p.id))} /></td>}
                     <td><div className="thumb">{p.image ? <img src={p.image} alt="" /> : "◇"}</div></td>
-                    <td><b>{p.name}</b>{p.pricing === "piece" && <> <Badge tone="gold">adet</Badge></>}<div className="muted mono">{p.barcode}{p.sku && ` · ${p.sku}`}</div><div className="muted">{[p.brand, `giriş ${date(p.created_at)}`].filter(Boolean).join(" · ")}</div></td>
+                    <td style={{ minWidth: 125 }}><b>{p.name}</b>{p.pricing === "piece" && <> <Badge tone="gold">adet</Badge></>}<div className="muted mono">{p.barcode}{p.sku && ` · ${p.sku}`}</div><div className="muted">{[p.brand, `giriş ${date(p.created_at)}`].filter(Boolean).join(" · ")}</div>{me.modules.marketplace && p.listings && <div style={{ marginTop: 4 }}>{p.listings.split(",").map((m: string) => <Badge key={m}>{MARKETPLACES[m]}</Badge>)}</div>}</td>
                     <td>{p.category}</td>
                     <td className="num">{gr(p.weight_mg)}</td>
                     <td className="num">{p.milyem}</td>
@@ -163,15 +187,21 @@ export default function Stock() {
 const num = (mg: number) => String(mg / 1000).replace(".", ",");
 
 function ProductForm({ initial, categories, onClose, onSaved }: { initial: any | null; categories: any[]; onClose: () => void; onSaved: (p: any) => void }) {
-  const { rates } = useSession();
+  const { me, rates } = useSession();
   const [f, setF] = useState({
     name: initial?.name ?? "", category_id: String(initial?.category_id ?? ""), pricing: initial?.pricing ?? "gram", rate_code: initial?.rate_code ?? "", milyem: String(initial?.milyem ?? 916),
-    weight: initial ? num(initial.weight_mg) : "", labor: String(initial?.labor_milyem ?? 30), cost: initial ? num(initial.cost_has_mg) : "", count: "1",
+    weight: initial ? num(initial.weight_mg) : "", labor: initial ? String(initial.labor_milyem) : null as string | null, cost: initial ? num(initial.cost_has_mg) : "", count: "1",
     sku: initial?.sku ?? "", brand: initial?.brand ?? "", image: (initial?.image ?? null) as string | null,
   });
   const [error, setError] = useState<string | null>(null);
   const set = (k: string) => (e: any) => setF({ ...f, [k]: e.target.value });
   const weight_mg = Math.round(parseFloat(f.weight.replace(",", ".")) * 1000) || 0;
+  // İşçilik elle yazılmadıysa ayarın sabit işçiliği gelir
+  const labor = f.labor ?? String(me.labor[karatOf(Number(f.milyem))]);
+  const pickCategory = (id: string) => {
+    const c = categories.find((x) => String(x.id) === id);
+    setF({ ...f, category_id: id, ...(c?.milyem ? { milyem: String(c.milyem) } : {}), ...(c?.labor_milyem != null ? { labor: String(c.labor_milyem) } : {}) });
+  };
   const defaultCost = Math.round((weight_mg * Number(f.milyem)) / 1000);
   return (
     <Modal title={initial ? "Ürünü düzenle" : "Yeni ürün"} onClose={onClose}>
@@ -187,7 +217,7 @@ function ProductForm({ initial, categories, onClose, onSaved }: { initial: any |
               rate_code: f.pricing === "piece" ? f.rate_code : null,
               milyem: Number(f.milyem),
               weight_mg,
-              labor_milyem: f.pricing === "gram" ? Number(f.labor) : 0,
+              labor_milyem: f.pricing === "gram" ? Number(labor) : 0,
               cost_has_mg: f.cost ? toMg(f.cost) : defaultCost,
               sku: f.sku || null,
               brand: f.brand || null,
@@ -214,9 +244,9 @@ function ProductForm({ initial, categories, onClose, onSaved }: { initial: any |
         <Field label="Ürün adı"><input value={f.name} onChange={set("name")} required placeholder="22 Ayar Burma Bilezik" /></Field>
         <div className="grid g2">
           <Field label="Kategori">
-            <select value={f.category_id} onChange={set("category_id")}>
+            <select value={f.category_id} onChange={(e) => pickCategory(e.target.value)}>
               <option value="">Seçin</option>
-              {categories.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+              {categories.map((c) => <option key={c.id} value={c.id}>{c.path}</option>)}
             </select>
           </Field>
           <Field label="Fiyatlama">
@@ -234,18 +264,10 @@ function ProductForm({ initial, categories, onClose, onSaved }: { initial: any |
             </select>
           </Field>
         )}
-        <div className="grid g3">
+        <div className="grid g4">
           <Field label="Gram"><input value={f.weight} onChange={set("weight")} required placeholder="15,20" /></Field>
-          <Field label="Ayar (milyem)">
-            <select value={f.milyem} onChange={set("milyem")}>
-              <option value="995">24 ayar (995)</option>
-              <option value="916">22 ayar (916)</option>
-              <option value="750">18 ayar (750)</option>
-              <option value="585">14 ayar (585)</option>
-              <option value="333">8 ayar (333)</option>
-            </select>
-          </Field>
-          {f.pricing === "gram" && <Field label="Satış işçiliği (‰)" hint="Has'a eklenen milyem"><input value={f.labor} onChange={set("labor")} /></Field>}
+          <KaratFields milyem={Number(f.milyem)} onChange={(m) => setF({ ...f, milyem: String(m) })} />
+          {f.pricing === "gram" && <Field label="Satış işçiliği (‰)"><input value={labor} onChange={set("labor")} /></Field>}
         </div>
         <div className="grid g2">
           <Field label="Maliyet (has gram)" hint={`Boşsa ${(defaultCost / 1000).toLocaleString("tr-TR")} has`}><input value={f.cost} onChange={set("cost")} /></Field>

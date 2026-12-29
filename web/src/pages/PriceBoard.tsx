@@ -1,3 +1,4 @@
+import { BASE } from "../base";
 import { useEffect, useState } from "react";
 import { useParams } from "react-router-dom";
 import { tl0 } from "../api";
@@ -8,7 +9,7 @@ export default function PriceBoard() {
   const [d, setD] = useState<any>(null);
   const [now, setNow] = useState(new Date());
   useEffect(() => {
-    const load = () => fetch(`/api/public/rates/${storeId}`).then((r) => r.json()).then(setD).catch(() => {});
+    const load = () => fetch(`${BASE}/api/public/rates/${storeId}`).then((r) => r.json()).then(setD).catch(() => {});
     load();
     const t = setInterval(() => { load(); setNow(new Date()); }, 15000);
     return () => clearInterval(t);

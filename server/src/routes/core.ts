@@ -3,7 +3,7 @@ import bcrypt from "bcryptjs";
 import { z } from "zod";
 import { requireRole, type AuthUser } from "../app.js";
 import { audit } from "../db.js";
-import { COST_TRY } from "./sales.js";
+import { COST_TRY, FEES } from "./sales.js";
 import { DEFAULT_SETTINGS, getSettings, HttpError } from "../domain.js";
 
 const loginAttempts = new Map<string, { n: number; until: number }>();
@@ -34,7 +34,15 @@ export async function coreRoutes(app: FastifyInstance) {
   app.get("/auth/me", { preHandler: app.auth }, async (req) => {
     const store = db.prepare("SELECT id,name FROM stores WHERE id=?").get(req.user.sid);
     const branch = db.prepare("SELECT id,name FROM branches WHERE id=?").get(req.user.bid);
-    return { user: req.user, store, branch };
+    const s = getSettings(db, req.user.sid);
+    const on = (m: string) => s[`module_${m}`] === "1";
+    return {
+      user: req.user,
+      store,
+      branch,
+      modules: { retail: on("retail"), marketplace: on("marketplace"), invoice: on("invoice") },
+      labor: Object.fromEntries([24, 22, 18, 14, 8].map((k) => [k, Number(s[`labor_${k}`])])),
+    };
   });
 
   /* ---------- Kurlar ---------- */
@@ -90,8 +98,14 @@ export async function coreRoutes(app: FastifyInstance) {
   app.get("/settings", { preHandler: app.auth }, async (req) => getSettings(db, req.user.sid));
 
   app.put("/settings", { preHandler: app.auth }, async (req) => {
-    requireRole(req, "owner");
     const body = z.record(z.string(), z.string()).parse(req.body);
+    // Müdür yalnızca sabit işçilikleri değiştirebilir
+    if (Object.keys(body).every((k) => k.startsWith("labor_"))) requireRole(req, "owner", "manager");
+    else requireRole(req, "owner");
+    for (const [k, v] of Object.entries(body)) {
+      if (k.startsWith("labor_") && !(/^\d{1,4}$/.test(v) && Number(v) <= 1000)) throw new HttpError(400, "İşçilik 0 ile 1000 milyem arasında olmalı.");
+      if (k.startsWith("module_") && !["0", "1"].includes(v)) throw new HttpError(400, "Modül değeri geçersiz.");
+    }
     const stmt = db.prepare("INSERT INTO settings (store_id,key,value) VALUES (?,?,?) ON CONFLICT(store_id,key) DO UPDATE SET value=excluded.value");
     for (const [k, v] of Object.entries(body)) {
       if (!(k in DEFAULT_SETTINGS)) throw new HttpError(400, `Bilinmeyen ayar: ${k}`);
@@ -168,86 +182,51 @@ export async function coreRoutes(app: FastifyInstance) {
   });
 
   /* ---------- Özet panosu ---------- */
+  /** Dönemden bağımsız kısım: stok ve uyarılar */
   app.get("/dashboard", { preHandler: app.auth }, async (req) => {
     const sid = req.user.sid;
-    const { period = "today" } = req.query as { period?: string };
-    const since =
-      period === "today" ? "date('now','localtime')" : period === "week" ? "date('now','-7 day')" : period === "month" ? "date('now','-30 day')" : "'1970-01-01'";
-    const sales = db
-      .prepare(
-        `SELECT COUNT(*) AS count, COALESCE(SUM(total_try),0) AS revenue_try, COALESCE(SUM(total_has_mg),0) AS revenue_has_mg,
-                COALESCE(SUM(total_has_mg - cost_has_mg),0) AS profit_has_mg
-         FROM sales WHERE store_id=? AND status='completed' AND created_at >= ${since}`,
-      )
-      .get(sid) as { count: number; revenue_try: number; revenue_has_mg: number; profit_has_mg: number };
-    const soldGram = db
-      .prepare(
-        `SELECT COALESCE(SUM(si.weight_mg*si.qty),0) AS mg FROM sale_items si JOIN sales s ON s.id=si.sale_id
-         WHERE s.store_id=? AND s.status='completed' AND s.created_at >= ${since}`,
-      )
-      .get(sid) as { mg: number };
-    const stock = db
-      .prepare(
-        `SELECT COUNT(*) AS count, COALESCE(SUM(weight_mg),0) AS weight_mg, COALESCE(SUM(cost_has_mg),0) AS cost_has_mg,
-                COALESCE(SUM(weight_mg*milyem/1000),0) AS has_mg
-         FROM products WHERE store_id=? AND status='in_stock'`,
-      )
-      .get(sid);
-    const trend = db
-      .prepare(
-        `SELECT date(created_at) AS day, SUM(total_try) AS revenue_try, SUM(total_has_mg - cost_has_mg) AS profit_has_mg, COUNT(*) AS count
-         FROM sales WHERE store_id=? AND status='completed' AND created_at >= date('now','-30 day') GROUP BY day ORDER BY day`,
-      )
-      .all(sid);
     const settings = getSettings(db, sid);
-    const overdueVouchers = db
-      .prepare(`SELECT COUNT(*) AS n FROM expense_vouchers WHERE store_id=? AND status='draft' AND purchase_date < date('now', ?)`)
-      .get(sid, `-${Number(settings.voucher_deadline_days)} day`) as { n: number };
-    const openJobs = db.prepare(`SELECT status, COUNT(*) AS n FROM jobs WHERE store_id=? AND status NOT IN ('delivered','cancelled') GROUP BY status`).all(sid);
-    const dueJobs = db
-      .prepare(`SELECT COUNT(*) AS n FROM jobs WHERE store_id=? AND status NOT IN ('delivered','cancelled') AND due_date <= date('now','+1 day')`)
-      .get(sid) as { n: number };
-    const kycMissing = db
-      .prepare(
-        `SELECT COUNT(*) AS n FROM sales s LEFT JOIN customers c ON c.id=s.customer_id
-         WHERE s.store_id=? AND s.status='completed' AND s.total_try >= ? AND (c.id IS NULL OR c.kyc_verified_at IS NULL)`,
-      )
-      .get(sid, Number(settings.kyc_threshold_try)) as { n: number };
-    const receivables = db
-      .prepare(`SELECT currency, SUM(amount) AS total FROM ledger WHERE store_id=? GROUP BY currency`)
-      .all(sid);
-    const topCategories = db
-      .prepare(
-        `SELECT COALESCE(c.name,'Diğer') AS cat_name, COUNT(*) AS count, SUM(si.has_mg - si.cost_has_mg) AS profit_has_mg
-         FROM sale_items si JOIN sales s ON s.id=si.sale_id LEFT JOIN products p ON p.id=si.product_id LEFT JOIN categories c ON c.id=p.category_id
-         WHERE s.store_id=? AND s.status='completed' AND s.created_at >= ${since} GROUP BY cat_name ORDER BY profit_has_mg DESC LIMIT 6`,
-      )
-      .all(sid);
-    // Özet kartları seçilen dönemden bağımsızdır: bugün ve içinde bulunulan ay
-    const quick = db
-      .prepare(
-        `SELECT COALESCE(SUM(CASE WHEN t THEN total END),0) AS today_revenue, COALESCE(SUM(CASE WHEN t THEN cost END),0) AS today_cost,
-                COALESCE(SUM(CASE WHEN t THEN total - cost - fees END),0) AS today_profit, COALESCE(SUM(total),0) AS month_revenue
-         FROM (SELECT s.total_try AS total, ${COST_TRY} AS cost, COALESCE(m.commission_try + m.shipping_try,0) AS fees,
-                      date(s.created_at)=date('now','localtime') AS t
-               FROM sales s LEFT JOIN marketplace_orders m ON m.sale_id=s.id
-               WHERE s.store_id=? AND s.status='completed' AND s.created_at >= date('now','localtime','start of month'))`,
-      )
-      .get(sid);
+    const count = (sql: string, ...args: unknown[]) => (db.prepare(sql).get(sid, ...args) as { n: number }).n;
     return {
-      period,
-      quick,
-      sales: { ...sales, sold_weight_mg: soldGram.mg, margin_pct: sales.revenue_has_mg ? (sales.profit_has_mg / sales.revenue_has_mg) * 100 : 0 },
-      stock,
-      trend,
-      topCategories,
-      receivables,
+      stock: db.prepare("SELECT COUNT(*) AS count, COALESCE(SUM(weight_mg*milyem/1000),0) AS has_mg FROM products WHERE store_id=? AND status='in_stock'").get(sid),
       alerts: {
-        overdue_vouchers: overdueVouchers.n,
-        jobs_due: dueJobs.n,
-        kyc_missing: kycMissing.n,
+        overdue_vouchers: count("SELECT COUNT(*) AS n FROM expense_vouchers WHERE store_id=? AND status='draft' AND purchase_date < date('now', ?)", `-${Number(settings.voucher_deadline_days)} day`),
+        jobs_due: count("SELECT COUNT(*) AS n FROM jobs WHERE store_id=? AND status NOT IN ('delivered','cancelled') AND due_date <= date('now','+1 day')"),
+        kyc_missing: count(
+          `SELECT COUNT(*) AS n FROM sales s LEFT JOIN customers c ON c.id=s.customer_id
+           WHERE s.store_id=? AND s.status='completed' AND s.total_try >= ? AND (c.id IS NULL OR c.kyc_verified_at IS NULL)`,
+          Number(settings.kyc_threshold_try),
+        ),
       },
-      openJobs,
+    };
+  });
+
+  /** Seçilen tarih aralığının satış, maliyet ve kâr özeti ile günlük cirosu */
+  app.get("/dashboard/sales", { preHandler: app.auth }, async (req) => {
+    const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Tarih geçersiz");
+    const { from, to } = z.object({ from: day, to: day }).parse(req.query);
+    const args = [req.user.sid, from, to];
+    const FROM = `FROM sales s LEFT JOIN marketplace_orders m ON m.sale_id=s.id
+                  WHERE s.store_id=? AND s.status='completed' AND date(s.created_at) BETWEEN ? AND ?`;
+    // Has kârı da TL kârıyla aynı kalemlerden: satış - maliyet - pazaryeri kesintileri, satış anındaki kurla
+    const total = db
+      .prepare(
+        `SELECT COUNT(*) AS count, COALESCE(SUM(s.total_try),0) AS revenue_try, COALESCE(SUM(${COST_TRY}),0) AS cost_try,
+                COALESCE(SUM(s.total_try - ${COST_TRY} - ${FEES}),0) AS profit_try, COALESCE(SUM(s.total_has_mg),0) AS revenue_has_mg,
+                CAST(COALESCE(ROUND(SUM(s.total_has_mg - s.cost_has_mg - ${FEES} * 1000.0 / s.has_rate)),0) AS INTEGER) AS profit_has_mg ${FROM}`,
+      )
+      .get(...args) as { count: number; revenue_try: number; cost_try: number; profit_try: number; revenue_has_mg: number; profit_has_mg: number };
+    const weight = db
+      .prepare(
+        `SELECT COALESCE(SUM(i.weight_mg*i.qty),0) AS mg FROM sale_items i JOIN sales s ON s.id=i.sale_id
+         WHERE s.store_id=? AND s.status='completed' AND date(s.created_at) BETWEEN ? AND ?`,
+      )
+      .get(...args) as { mg: number };
+    return {
+      ...total,
+      sold_weight_mg: weight.mg,
+      margin_pct: total.revenue_try ? (total.profit_try / total.revenue_try) * 100 : 0,
+      trend: db.prepare(`SELECT date(s.created_at) AS day, SUM(s.total_try) AS revenue_try ${FROM} GROUP BY day ORDER BY day`).all(...args),
     };
   });
 }

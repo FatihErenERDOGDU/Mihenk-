@@ -2,9 +2,10 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { api, ApiError, gr, has, METHOD_LABEL, tl, toKurus, toMg } from "../api";
 import { useSession } from "../App";
+import { KaratFields, karatOf, type Weight, WeightFields, weightMg } from "../components/Gold";
 import { Badge, Empty, Field, PageHeader, toast } from "../components/ui";
 
-type CartItem = { key: string; product_id?: number; rate_code?: string; qty?: number; label: string; meta: string; price_override?: number };
+type CartItem = { key: string; product_id?: number; rate_code?: string; qty?: number; label: string; meta: string; price_override?: number; manual?: { description: string; milyem: number; weight_mg: number; labor_milyem: number } };
 type Payment = { method: string; amount: string; installments?: string; gold_weight?: string; gold_milyem?: string };
 
 export default function Pos() {
@@ -30,7 +31,7 @@ export default function Pos() {
     () => ({
       customer_id: customer?.id ?? null,
       items: cart.map((c) =>
-        c.product_id ? { product_id: c.product_id, price_try: c.price_override } : { rate_code: c.rate_code, qty: c.qty ?? 1, price_try: c.price_override },
+        c.manual ? { ...c.manual, price_try: c.price_override } : c.product_id ? { product_id: c.product_id, price_try: c.price_override } : { rate_code: c.rate_code, qty: c.qty ?? 1, price_try: c.price_override },
       ),
       discount_try: toKurus(discount || "0"),
       payments: payments.map((p, i) => {
@@ -155,6 +156,8 @@ export default function Pos() {
             ))}
           </div>
 
+          <ManualItem onAdd={(c) => setCart((cs) => [...cs, c])} />
+
           <div className="card flush">
             <div className="card-head">
               <h3>Sepet</h3>
@@ -222,7 +225,7 @@ export default function Pos() {
             <div className="t">{tl(quote?.total_try ?? 0)}</div>
             {quote && (
               <div className="muted" style={{ marginTop: 4 }}>
-                {has(quote.total_has_mg)} · tahmini kâr {has(quote.profit_has_mg)}
+                {has(quote.total_has_mg)} · tahmini kâr {tl(quote.total_try - Math.round((quote.cost_has_mg * quote.has_rate) / 1000))}
               </div>
             )}
           </div>
@@ -281,5 +284,37 @@ export default function Pos() {
         </div>
       </div>
     </>
+  );
+}
+
+/** Barkodsuz ürün: cins, ayar, milyem ve gram seçilir, fiyat kendiliğinden hesaplanır */
+function ManualItem({ onAdd }: { onAdd: (c: CartItem) => void }) {
+  const { me, rates } = useSession();
+  const [open, setOpen] = useState(false);
+  const [name, setName] = useState("");
+  const [milyem, setMilyem] = useState(916);
+  const [w, setW] = useState<Weight>({ g: "", cm: "0" });
+  const [laborText, setLabor] = useState<string | null>(null);
+  const labor = laborText === null ? me.labor[karatOf(milyem)] : Number(laborText) || 0;
+  const mg = weightMg(w);
+  const hasRate = rates.find((r) => r.code === "HAS")?.sell ?? 0;
+  if (!open) return <button type="button" onClick={() => setOpen(true)}>+ Barkodsuz ürün sat</button>;
+  return (
+    <form className="card stack" onSubmit={(e) => {
+      e.preventDefault();
+      if (!mg) return;
+      onAdd({ key: `m${Date.now()}`, label: name, meta: `${gr(mg)} · ${milyem} · işçilik ${labor}`, manual: { description: name, milyem, weight_mg: mg, labor_milyem: labor } });
+      setName(""); setW({ g: "", cm: "0" }); setLabor(null); setOpen(false);
+    }}>
+      <div className="row"><h3>Barkodsuz ürün</h3><span className="spacer" /><button type="button" className="icon-btn" aria-label="Kapat" onClick={() => setOpen(false)}>✕</button></div>
+      <Field label="Cinsi"><input value={name} onChange={(e) => setName(e.target.value)} required minLength={2} placeholder="22 ayar bilezik" autoFocus /></Field>
+      <div className="grid g4" style={{ gap: 8 }}><KaratFields milyem={milyem} onChange={setMilyem} /><WeightFields value={w} onChange={setW} /></div>
+      <div className="row gap wrap" style={{ alignItems: "flex-end" }}>
+        <div style={{ width: 140 }}><Field label="İşçilik (milyem)"><input value={laborText ?? String(labor)} onChange={(e) => setLabor(e.target.value)} inputMode="numeric" /></Field></div>
+        <span className="spacer" />
+        <div className="right"><b className="num" style={{ fontSize: 18 }}>{tl(Math.round((mg * (milyem + labor) * hasRate) / 1_000_000))}</b><div className="muted">stoktan ürün düşmez</div></div>
+        <button className="primary">Sepete ekle</button>
+      </div>
+    </form>
   );
 }

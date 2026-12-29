@@ -396,6 +396,13 @@ CREATE TABLE IF NOT EXISTS marketplace_orders (
   UNIQUE (store_id, marketplace, order_no)
 );
 
+-- Ürünün satışa açık olduğu pazaryerleri. Kaydı olmayan ürün yalnızca mağazada satılır.
+CREATE TABLE IF NOT EXISTS product_listings (
+  product_id INTEGER NOT NULL REFERENCES products(id) ON DELETE CASCADE,
+  marketplace TEXT NOT NULL,
+  PRIMARY KEY (product_id, marketplace)
+);
+
 CREATE TABLE IF NOT EXISTS invoices (
   id INTEGER PRIMARY KEY,
   store_id INTEGER NOT NULL REFERENCES stores(id),
@@ -414,6 +421,20 @@ CREATE TABLE IF NOT EXISTS invoices (
   issued_at TEXT,
   status TEXT NOT NULL DEFAULT 'draft' CHECK (status IN ('draft','sent','cancelled')),
   created_at TEXT NOT NULL DEFAULT (datetime('now','localtime'))
+);
+
+-- BirFatura özel entegrasyonu. Token açık metin tutulmaz, yalnızca özeti saklanır.
+CREATE TABLE IF NOT EXISTS birfatura (
+  store_id INTEGER PRIMARY KEY REFERENCES stores(id),
+  token_hash TEXT UNIQUE,
+  enabled INTEGER NOT NULL DEFAULT 0,
+  start_date TEXT NOT NULL DEFAULT (date('now','localtime')),
+  include_marketplaces INTEGER NOT NULL DEFAULT 0,
+  city TEXT,
+  town TEXT,
+  phone TEXT,
+  last_call_at TEXT,
+  last_call TEXT
 );
 
 CREATE INDEX IF NOT EXISTS ix_expenses_store_date ON expenses(store_id, expense_date);
@@ -436,13 +457,51 @@ const ADDED_COLUMNS: [table: string, column: string, definition: string][] = [
   ["sales", "channel", "TEXT NOT NULL DEFAULT 'store'"],
   ["ledger", "method", "TEXT"],
   ["savings_movements", "method", "TEXT"],
+  ["customers", "town", "TEXT"],
+  ["customers", "tax_office", "TEXT"],
+  ["sales", "birfatura_at", "TEXT"],
+  ["sales", "cargo_company", "TEXT"],
+  ["sales", "cargo_code", "TEXT"],
+  ["sales", "cargo_url", "TEXT"],
+  ["invoices", "source", "TEXT NOT NULL DEFAULT 'manual'"],
+  ["invoices", "pdf_url", "TEXT"],
+  // Alt kategori: milyem ve işçilik ürüne varsayılan olarak gelir
+  ["categories", "parent_id", "INTEGER REFERENCES categories(id)"],
+  ["categories", "milyem", "INTEGER"],
+  ["categories", "labor_milyem", "INTEGER"],
+  ["expense_vouchers", "has_rate", "INTEGER"],
+  ["expense_voucher_items", "labor_milyem", "INTEGER NOT NULL DEFAULT 0"],
+  ["expense_voucher_items", "sale_try", "INTEGER"],
+  ["marketplace_accounts", "service_try", "INTEGER NOT NULL DEFAULT 0"],
+  ["marketplace_accounts", "collection_permille", "INTEGER NOT NULL DEFAULT 0"],
+  ["marketplace_accounts", "withholding_permille", "INTEGER NOT NULL DEFAULT 0"],
+  ["marketplace_accounts", "payout_business", "INTEGER NOT NULL DEFAULT 0"],
+  ["marketplace_orders", "service_try", "INTEGER NOT NULL DEFAULT 0"],
+  ["marketplace_orders", "collection_try", "INTEGER NOT NULL DEFAULT 0"],
+  ["marketplace_orders", "withholding_try", "INTEGER NOT NULL DEFAULT 0"],
+  // Pazaryerinden gelen müşteri: kanal ve o pazaryerindeki müşteri numarası
+  ["customers", "channel", "TEXT NOT NULL DEFAULT 'store'"],
+  ["customers", "external_id", "TEXT"],
+  ["sales", "paid_at", "TEXT"],
+  ["invoices", "approved_at", "TEXT"],
+  ["birfatura", "require_approval", "INTEGER NOT NULL DEFAULT 1"],
 ];
+
+/**
+ * Parası kesin gelmiş satışları "ödendi" sayar. Havale ve veresiyede ödeme elle onaylanır;
+ * pazaryeri satışında tahsilatı pazaryeri yapar.
+ */
+export const MARK_PAID_SALES = `UPDATE sales SET paid_at=created_at WHERE paid_at IS NULL AND (channel<>'store'
+  OR NOT EXISTS (SELECT 1 FROM sale_payments p WHERE p.sale_id=sales.id AND p.method IN ('transfer','account') AND p.amount_try>0))`;
 
 function migrate(db: DB) {
   for (const [table, column, definition] of ADDED_COLUMNS) {
     const cols = db.pragma(`table_info(${table})`) as { name: string }[];
-    if (!cols.some((c) => c.name === column)) db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${definition}`);
+    if (cols.some((c) => c.name === column)) continue;
+    db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${definition}`);
+    if (table === "sales" && column === "paid_at") db.exec(MARK_PAID_SALES);
   }
+  db.exec("CREATE UNIQUE INDEX IF NOT EXISTS ux_customers_external ON customers(store_id, channel, external_id) WHERE external_id IS NOT NULL");
 }
 
 export function openDb(file = process.env.MIHENK_DB ?? "data/mihenk.db"): DB {

@@ -1,16 +1,18 @@
 import { useState } from "react";
 import { api, dateTime, tl, toKurus } from "../api";
 import { useSession } from "../App";
+import { BASE } from "../base";
 import { Badge, PageHeader, toast } from "../components/ui";
 
 const SRC: Record<string, string> = { manual: "Elle", "manual-lock": "Elle (kilitli)", feed: "Canlı besleme", simulated: "Demo akış", derived: "HAS'tan türetilir" };
 
 export default function Rates() {
-  const { rates, setRates } = useSession();
+  const { me, rates, setRates } = useSession();
+  const canEdit = me.user.role !== "cashier";
   const [edit, setEdit] = useState<Record<string, { buy: string; sell: string }>>({});
   return (
     <>
-      <PageHeader title="Kurlar" subtitle="Satış ekranı ve vitrin bu fiyatları kullanır. HAS değişince ayar kurları otomatik hesaplanır." />
+      <PageHeader title="Canlı Kur" actions={<a className="btn" href={`${BASE}/vitrin/${me.store.id}`} target="_blank" rel="noreferrer">Vitrin fiyat ekranı</a>} subtitle="Satış ekranı ve vitrin bu fiyatları kullanır. HAS değişince ayar kurları otomatik hesaplanır." />
       <div className="card flush">
         <table>
           <thead><tr><th>Kod</th><th>Ad</th><th>Kaynak</th><th className="num">Alış</th><th className="num">Satış</th><th>Güncelleme</th><th></th></tr></thead>
@@ -26,7 +28,7 @@ export default function Rates() {
                   <td className="num">{e ? <input style={{ width: 120 }} value={e.sell} onChange={(x) => setEdit({ ...edit, [r.code]: { ...e, sell: x.target.value } })} /> : <b>{tl(r.sell)}</b>}</td>
                   <td className="muted">{dateTime(r.updated_at)}</td>
                   <td className="right">
-                    {r.source !== "derived" && (e ? (
+                    {canEdit && r.source !== "derived" && (e ? (
                       <button className="small primary" onClick={async () => {
                         try { setRates(await api(`/rates/${r.code}`, { method: "PUT", body: { buy: toKurus(e.buy), sell: toKurus(e.sell) } })); const n = { ...edit }; delete n[r.code]; setEdit(n); toast("Kur güncellendi"); }
                         catch (err) { toast((err as Error).message, "bad"); }

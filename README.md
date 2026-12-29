@@ -23,6 +23,8 @@ Tek terminalde çalıştırmak için: `npm run build` sonra `npm start` ve http:
 
 `npm run build:hosting` komutu `hosting/paket/` klasörünü hazırlar. İçeriğini zipleyip hostinge yükleyin; adımlar `hosting/KURULUM.txt` dosyasında.
 
+Alt yolda yayın için (örn. `https://ornek.com/kuyum360`): `MIHENK_BASE=/kuyum360 MIHENK_PUBLIC_URL=https://ornek.com/kuyum360 npm run build:hosting`. Arayüz, API ve BirFatura adresi bu yola göre derlenir; kurulum notu da bu adrese göre yazılır.
+
 ## Ücretsiz tanıtım sunucusu (Koyeb)
 
 Kredi kartı istemeden, Frankfurt'ta tek tıkla kurulum:
@@ -49,20 +51,42 @@ Notlar: ücretsiz sunucu 15 dakika boş kalınca uyur, ilk açılış 30-60 sn s
 | Finans | Giderler, Kasa (nakit hareketleri ve gün sonu sayımı), Kar-Zarar |
 | Pazaryeri | Trendyol, Hepsiburada, N11, Pazarama, Amazon, İdefix, Hakediş Takibi |
 | Muhasebe | Müşteriler, Fatura |
-| Yönetim | Kullanıcılar, Ayarlar |
-| Diğer (kapalı durur) | Özet, Tamir & Sipariş, Birikim & Altın Günü, Kurlar, vitrin ve takip sayfaları |
+| Yönetim | Kullanıcılar, Entegrasyonlar, Ayarlar |
+| Diğer (kapalı durur) | Altın Tamiri, Canlı Kur, Tamir Takip (Özet, sol üstteki logodan açılır) |
 
 Dış bağlantı gerektiren kısımlar:
 
 - **Pazaryerleri:** API bağlantısı yoktur. Siparişler elle girilir; stok, komisyon, hakediş ve kâr buradan hesaplanır. Ürün listesi CSV olarak indirilir.
-- **Fatura:** GİB'e gönderim yoktur. Özel matrah ve KDV hesaplanır, fatura portalda veya entegratörde kesilir, resmî numarası sisteme yazılır.
+- **Fatura:** GİB'e gönderim yoktur. Özel matrah ve KDV hesaplanır, fatura BirFatura'da, portalda veya başka bir entegratörde kesilir. BirFatura bağlıysa numara ve PDF kendiliğinden gelir, değilse numara elle yazılır.
 - **Kasa:** ayrıca tutulmaz; nakit satış, alış, gider ve tahsilat kayıtlarından türetilir.
+
+## BirFatura bağlantısı
+
+Mihenk, BirFatura'nın [Özel Entegrasyon API](https://developers.birfatura.com/dokuman/ozel-entegrasyon-api) sözleşmesini (v1.0) uygular. İstekleri BirFatura atar, Mihenk cevaplar; bu yüzden Mihenk'in https ile açılan kalıcı bir adreste çalışması gerekir.
+
+1. Entegrasyonlar → BirFatura bağlantısı: API şifresi oluşturup kopyalayın, mağaza bilgilerini doldurup bağlantıyı açın.
+2. BirFatura'da Özel Entegrasyon mağazası açın; web sitesi adresini ve API şifresini girin.
+3. Sipariş durumlarını getirip "Faturalanacak" durumunu seçin, satışları çekin.
+
+| Servis | Mihenk'teki karşılığı |
+|---|---|
+| `POST /api/orderStatus` | 1 Faturalanacak, 2 Kargolandı |
+| `POST /api/paymentMethods` | Satıştaki ödeme türleri, birden fazlaysa "Parçalı Ödeme" |
+| `POST /api/orders` | Tarih aralığındaki faturasız, iptal edilmemiş satışlar |
+| `POST /api/invoiceLinkUpdate` | Fatura no, tarih ve PDF bağlantısını satışa işler |
+| `POST /api/orderCargoUpdate` | Kargo takip bilgisini satışa işler |
+
+**Özel matrah:** BirFatura dokümanı bu senaryonun alanlarını açıklamıyor. Mihenk her ürünü iki satır gönderir: altın bedeli %0, işçilik ayarlardaki KDV oranıyla. İndirim satır fiyatlarından düşülmüş gider. BirFatura farklı bir biçim isterse yalnızca `server/src/routes/birfatura.ts` içindeki `toOrder` değişir.
 
 ## 1. aşamada olanlar
 
 | Modül | Özellikler |
 |---|---|
-| Özet | Ciro (TL ve has), has bazlı kâr ve marj, 30 günlük ciro grafiği, has pozisyonu (altın %1 oynarsa stok değeri ne olur), uyarılar |
+| Modüller | Perakende satış, Pazaryeri ve Fatura Ayarlar'dan ayrı ayrı açılıp kapanır; kapalı modülün menüsü ve sekmeleri görünmez |
+| Alış hesabı | Cins, ayar, milyem, gram ve cm seçilir; maliyet = has altın × gram × milyem ÷ 1000. Ayara göre sabit işçilik bir kez yazılır, satış ve kâr kendiliğinden çıkar |
+| Kanallar | Ürünler, Satış, Kar-Zarar ve Müşteriler Tümü / Mağaza / pazaryeri sekmeleriyle; günlük, haftalık, aylık kâr raporu (CSV ve yazdırma) |
+| Pazaryeri kesintileri | Komisyon, hizmet bedeli, kargo, tahsilat bedeli ve stopaj; ödeme planı iş günü veya takvim günüyle Hakediş Takibi'nden |
+| Özet | Bölüm bazında dönem seçimi, ciro (TL ve has), kâr ve marj, ciro grafiği, has pozisyonu (altın %1 oynarsa stok değeri ne olur), uyarılar |
 | Hızlı satış | Barkod okutma, ürün arama, tek tıkla ziynet, fiyatı elle değiştirme, indirim, parçalı ödeme (nakit, kart, havale, taksit, veresiye, eski altınla bozdurma) |
 | Uyum | 370.000 TL ve üzeri işlemde kimlik tespiti zorunluluğu, 30.000 TL üzeri işlemde nakit engeli, yüksek riskli müşteri uyarısı, eşikler ayarlardan değişir |
 | Stok | Gram + ayar + işçilik (milyem) fiyatlama, adet bazlı ziynet, EAN-13 barkod ve etiket basma, hareketsiz ürünler, kategori dağılımı, hurda havuzu |
@@ -84,7 +108,7 @@ Dış bağlantı gerektiren kısımlar:
 
 ## Sonraki aşamalar
 
-2. e-Fatura / e-Arşiv (özel matrah) için lisanslı entegratör bağlantısı, banka hareketleri ve otomatik eşleştirme, PostgreSQL'e geçiş
+2. Banka hareketleri ve otomatik eşleştirme, PostgreSQL'e geçiş
 3. Mobil uygulama (patron ve tezgâh), müşteri uygulaması, WhatsApp kampanyaları, yapay zekâ (fotoğraftan ürün girişi, satış tahmini, doğal dille rapor)
 4. Toptancı (B2B) modülü, e-ticaret ve Instagram katalog, sanal POS, muhasebe programı aktarımı
 

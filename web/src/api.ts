@@ -1,3 +1,5 @@
+import { BASE } from "./base";
+
 export class ApiError extends Error {
   status: number;
   details?: unknown;
@@ -20,7 +22,7 @@ export const auth = {
 };
 
 export async function api<T = any>(path: string, opts: { method?: string; body?: unknown } = {}): Promise<T> {
-  const res = await fetch(`/api${path}`, {
+  const res = await fetch(`${BASE}/api${path}`, {
     method: opts.method ?? (opts.body ? "POST" : "GET"),
     headers: {
       ...(opts.body !== undefined ? { "Content-Type": "application/json" } : {}),
@@ -31,7 +33,7 @@ export async function api<T = any>(path: string, opts: { method?: string; body?:
   const data = await res.json().catch(() => ({}));
   if (res.status === 401 && path !== "/auth/login") {
     auth.set(null);
-    window.location.href = "/giris";
+    window.location.href = `${BASE}/giris`;
   }
   if (!res.ok) throw new ApiError(res.status, data.error ?? "İstek başarısız", data.details);
   return data as T;
@@ -63,6 +65,7 @@ export const toKurus = (v: string) => {
 const isoDay = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 export const today = () => isoDay(new Date());
 export const daysAgo = (n: number) => { const d = new Date(); d.setDate(d.getDate() - n); return isoDay(d); };
+export const monthsAgo = (n: number) => { const d = new Date(); const day = d.getDate(); d.setMonth(d.getMonth() - n); if (d.getDate() !== day) d.setDate(0); return isoDay(d); };
 export const monthStart = () => today().slice(0, 8) + "01";
 export const yearStart = () => today().slice(0, 5) + "01-01";
 
