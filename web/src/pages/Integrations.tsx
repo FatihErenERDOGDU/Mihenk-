@@ -16,7 +16,7 @@ export default function Integrations() {
           <Waiting title="Banka" text="Hesap hareketlerinin kendiliğinden gelmesi için bankanın veya aracı firmanın API bilgisi gerekiyor." />
           <Waiting title="Kargo" text="Teslim tarihinin kendiliğinden işlenmesi için kargo firmasının API bilgisi gerekiyor. Şimdilik teslim tarihi Hakediş Takibi'nden girilir." />
         </div>
-        {me.modules.invoice && (me.user.role === "owner" ? <BirFatura /> : <div className="card"><h3>Fatura</h3><div className="muted">BirFatura bağlantısını yalnızca mağaza sahibi değiştirebilir.</div></div>)}
+        {me.modules.invoice && <BirFatura />}
       </div>
     </>
   );

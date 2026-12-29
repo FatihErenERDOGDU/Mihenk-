@@ -6,7 +6,7 @@ import { checkCompliance, getSettings, hasOf, HttpError } from "../domain.js";
 const voucherSchema = z.object({
   customer_id: z.number().int().nullable().optional(),
   seller_name: z.string().min(3, "Satıcı ad soyad zorunlu"),
-  seller_tc: z.string().regex(/^\d{11}$/, "T.C. kimlik no 11 haneli olmalı").nullable().optional(),
+  seller_tc: z.string().regex(/^\d{10,11}$/, "T.C. kimlik no 11, VKN 10 haneli olmalı").nullable().optional(),
   seller_phone: z.string().nullable().optional(),
   seller_address: z.string().min(5, "Adres zorunlu (VUK 234)"),
   purchase_date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),

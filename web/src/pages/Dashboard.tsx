@@ -42,7 +42,8 @@ export default function Dashboard() {
   const s = useSales(sum);
   const m = useSales(margin);
   const c = useSales(chart);
-  const { data: recent } = useApi<any[]>("/sales?period=all&limit=6");
+  const [last, setLast] = useState(() => lastDays(30));
+  const { data: recent } = useApi<any[]>(`/sales?from=${last.from}&to=${last.to}&limit=8`);
   const { me, rates } = useSession();
   const hasRate = rates.find((r) => r.code === "HAS");
 
@@ -88,8 +89,8 @@ export default function Dashboard() {
 
           <div className="grid" style={{ gridTemplateColumns: "2fr 1fr", alignItems: "start" }}>
             <div className="card flush">
-              <div className="card-head"><h3>Son satışlar</h3><Link to="/satislar" className="btn small">Tümü</Link></div>
-              {!recent?.length ? <Empty>Henüz satış yok</Empty> : (
+              <div className="card-head wrap" style={{ gap: 8 }}><h3>Son satışlar</h3><span className="spacer" /><PeriodPicker value={last} onChange={setLast} /><Link to="/satislar" className="btn small">Tümü</Link></div>
+              {!recent?.length ? <Empty>Bu dönemde satış yok</Empty> : (
                 <table>
                   <thead><tr><th>No</th><th>Tarih</th><th className="num">Satış</th><th className="num">Maliyet</th><th className="num">Kâr</th><th>Platform</th></tr></thead>
                   <tbody>{recent.map((s) => (

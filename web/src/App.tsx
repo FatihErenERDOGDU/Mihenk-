@@ -135,7 +135,7 @@ const NAV: { title: string; module?: keyof Me["modules"]; items: NavItem[] }[] =
     title: "Yönetim",
     items: [
       { to: "/kullanicilar", ico: "◉", label: "Kullanıcılar", roles: ["owner"] },
-      { to: "/entegrasyonlar", ico: "⇄", label: "Entegrasyonlar", roles: ["owner", "manager"] },
+      { to: "/entegrasyonlar", ico: "⇄", label: "Entegrasyonlar", roles: ["owner"] },
       { to: "/ayarlar", ico: "⚙", label: "Ayarlar", roles: ["owner"] },
     ],
   },
@@ -252,7 +252,7 @@ function Private() {
         <Route path="/kullanicilar" element={<Users />} />
         <Route path="/giderler" element={<Expenses />} />
         <Route path="/kasa" element={<Cash />} />
-        <Route path="/entegrasyonlar" element={<Integrations />} />
+        {me.user.role === "owner" && <Route path="/entegrasyonlar" element={<Integrations />} />}
         {me.modules.invoice && <Route path="/fatura" element={<Invoices />} />}
         {me.modules.marketplace && <Route path="/hakedis" element={<Settlements />} />}
         {me.modules.marketplace && Object.keys(MARKETPLACES).map((code) => (

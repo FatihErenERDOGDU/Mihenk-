@@ -84,7 +84,7 @@ function VoucherForm({ onClose, onSaved }: { onClose: () => void; onSaved: () =>
         <ErrorBox error={error} />
         <div className="grid g4">
           <Field label="Satıcı ad soyad / unvan"><input value={f.seller_name} onChange={set("seller_name")} required /></Field>
-          <Field label="T.C. kimlik no"><input value={f.seller_tc} onChange={set("seller_tc")} maxLength={11} /></Field>
+          <Field label="T.C. kimlik no / VKN"><input value={f.seller_tc} onChange={set("seller_tc")} maxLength={11} /></Field>
           <Field label="Telefon"><input value={f.seller_phone} onChange={set("seller_phone")} /></Field>
           <Field label="Alım tarihi"><input type="date" value={f.purchase_date} onChange={set("purchase_date")} required /></Field>
         </div>
@@ -136,7 +136,7 @@ function VoucherView({ id, onClose, onChanged }: { id: number; onClose: () => vo
       <div className="stack">
         <div className="grid g2">
           <div><h3>Düzenleyen</h3><b>{store.name}</b><div className="muted">VKN {store.vkn}</div></div>
-          <div><h3>Satıcı</h3><b>{v.seller_name}</b><div className="muted">{v.seller_tc && `T.C. ${v.seller_tc} · `}{v.seller_address}</div></div>
+          <div><h3>Satıcı</h3><b>{v.seller_name}</b><div className="muted">{v.seller_tc && `${v.seller_tc.length === 10 ? "VKN" : "T.C."} ${v.seller_tc} · `}{v.seller_address}</div></div>
         </div>
         <table>
           <thead><tr><th>Cinsi</th><th className="num">Ayar</th><th className="num">Gram</th><th className="num">Adet</th><th className="num">Birim</th><th className="num">Tutar</th></tr></thead>
